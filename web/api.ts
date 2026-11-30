@@ -6,11 +6,12 @@ export const GRID_COLUMNS = 64;
 export const MAX_EDITS = 16;
 export const MAX_NEW = 256;
 export const MAX_VALUE = 10000;
+// The token index that selects the peak activation of each neuron.
+export const PEAK = -1;
 export const MODES = ["add", "multiply", "set", "ablate"] as const;
 
-export type Edit = {
-  layer: number;
-  neuron: number;
+export type NeuronId = { layer: number; neuron: number };
+export type Edit = NeuronId & {
   mode: (typeof MODES)[number];
   value: number;
   enabled: boolean;
@@ -64,10 +65,9 @@ export const clampInt = (v: number, low: number, high: number) =>
   clamp(Math.round(v) || 0, low, high);
 export const message = (e: unknown) =>
   e instanceof Error ? e.message : String(e);
-export const sameNeuron = (
-  a: { layer: number; neuron: number },
-  b: { layer: number; neuron: number },
-) => a.layer === b.layer && a.neuron === b.neuron;
+export const neuronKey = (n: NeuronId) => `${n.layer}-${n.neuron}`;
+export const sameNeuron = (a: NeuronId, b: NeuronId) =>
+  a.layer === b.layer && a.neuron === b.neuron;
 
 // Convert an error response to one readable message.
 async function fail(r: Response): Promise<never> {
@@ -127,15 +127,16 @@ export async function* stream(
   }
 }
 
+const isInt = (n: any, low: number, high: number) =>
+  Number.isInteger(n) && n >= low && n <= high;
+
+const isTokenCount = (n: any) => isInt(n, 1, MAX_NEW);
+
 function isEdit(e: any): e is Edit {
   return (
     !!e &&
-    Number.isInteger(e.layer) &&
-    e.layer >= 0 &&
-    e.layer < LAYERS &&
-    Number.isInteger(e.neuron) &&
-    e.neuron >= 0 &&
-    e.neuron < NEURONS &&
+    isInt(e.layer, 0, LAYERS - 1) &&
+    isInt(e.neuron, 0, NEURONS - 1) &&
     MODES.includes(e.mode) &&
     Number.isFinite(e.value) &&
     Math.abs(e.value) <= MAX_VALUE &&
@@ -148,11 +149,32 @@ function isEditList(edits: any): edits is Edit[] {
     Array.isArray(edits) &&
     edits.length <= MAX_EDITS &&
     edits.every(isEdit) &&
-    new Set(edits.map((e) => `${e.layer}-${e.neuron}`)).size === edits.length
+    new Set(edits.map(neuronKey)).size === edits.length
   );
 }
 
-const isTokenCount = (n: any) => Number.isInteger(n) && n >= 1 && n <= MAX_NEW;
+function isProbability(p: any): p is Probability {
+  return (
+    !!p &&
+    typeof p.token === "string" &&
+    Number.isFinite(p.baseline) &&
+    Number.isFinite(p.modified)
+  );
+}
+
+// Check the fields of a saved result. The caller checks the edits.
+function isResult(r: any): r is Result {
+  return (
+    typeof r.prompt === "string" &&
+    typeof r.baseline === "string" &&
+    typeof r.modified === "string" &&
+    isTokenCount(r.max_new) &&
+    (!r.probabilities ||
+      (Array.isArray(r.probabilities) &&
+        r.probabilities.every(isProbability))) &&
+    (!r.timing || Object.values(r.timing).every(Number.isFinite))
+  );
+}
 
 // Validate a saved experiment file. Throw an Error for invalid data.
 export function parseExperiment(d: any): Experiment {
@@ -163,24 +185,7 @@ export function parseExperiment(d: any): Experiment {
   )
     throw Error("Invalid experiment file");
   const r = d.result;
-  if (
-    r &&
-    (typeof r.prompt !== "string" ||
-      typeof r.baseline !== "string" ||
-      typeof r.modified !== "string" ||
-      !isTokenCount(r.max_new) ||
-      (r.probabilities &&
-        (!Array.isArray(r.probabilities) ||
-          r.probabilities.some(
-            (p: any) =>
-              !p ||
-              typeof p.token !== "string" ||
-              !Number.isFinite(p.baseline) ||
-              !Number.isFinite(p.modified),
-          ))) ||
-      (r.timing && Object.values(r.timing).some((v) => !Number.isFinite(v))))
-  )
-    throw Error("Invalid saved result");
+  if (r && !isResult(r)) throw Error("Invalid saved result");
   if (!isEditList(d.edits) || (r && !isEditList(r.edits)))
     throw Error("Invalid neuron intervention");
   return { ...d, result: r || null };

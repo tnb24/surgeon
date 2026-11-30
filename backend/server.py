@@ -11,10 +11,16 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-from .runtime import CONTEXT, LAYERS, MODEL, NEURONS, REVISION, Busy, Runtime
+from .runtime import CONTEXT, LAYERS, MODEL, NEURONS, OPERATIONS, PEAK, REVISION, ModelUnavailable, Runtime
+
+MAX_PROMPT_CHARS = 100_000
+MAX_EDITS = 16
+MAX_VALUE = 10_000
+MAX_NEW_TOKENS = 256
+DEFAULT_NEW_TOKENS = 48
 
 runtime = Runtime()
-jobs = {}  # Run ID -> cancel event of the active run.
+active_runs = {}  # Run ID -> cancel event of the run.
 
 
 @asynccontextmanager
@@ -29,22 +35,22 @@ app = FastAPI(title='Surgeon', lifespan=lifespan)
 class Edit(BaseModel):
     layer: int = Field(ge=0, lt=LAYERS)
     neuron: int = Field(ge=0, lt=NEURONS)
-    mode: Literal['add', 'multiply', 'set', 'ablate']
-    value: float = Field(allow_inf_nan=False, ge=-10000, le=10000)
+    mode: Literal[tuple(OPERATIONS)]
+    value: float = Field(allow_inf_nan=False, ge=-MAX_VALUE, le=MAX_VALUE)
     enabled: bool = True
 
 
 class Prompt(BaseModel):
-    prompt: str = Field(min_length=1, max_length=100000)
+    prompt: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
 
 
 class Experiment(Prompt):
-    edits: list[Edit] = Field(default_factory=list, max_length=16)
-    max_new: int = Field(default=48, ge=1, le=256)
+    edits: list[Edit] = Field(default_factory=list, max_length=MAX_EDITS)
+    max_new: int = Field(default=DEFAULT_NEW_TOKENS, ge=1, le=MAX_NEW_TOKENS)
     run_id: str = Field(pattern=r'^[a-zA-Z0-9-]{1,64}$')
 
     @model_validator(mode='after')
-    def unique(self):
+    def one_edit_per_neuron(self):
         keys = [(e.layer, e.neuron) for e in self.edits]
         if len(keys) != len(set(keys)):
             raise ValueError('Use one operation per neuron')
@@ -55,7 +61,7 @@ def respond(action, *args):
     """Call the runtime and map each runtime error to an HTTP status."""
     try:
         return action(*args)
-    except Busy as e:
+    except ModelUnavailable as e:
         raise HTTPException(409, str(e))
     except LookupError as e:
         raise HTTPException(404, str(e))
@@ -66,7 +72,7 @@ def respond(action, *args):
 @app.get('/api/status')
 def status():
     return {'state': runtime.state, 'error': runtime.error, 'device': runtime.device, 'model': MODEL,
-            'revision': REVISION, 'busy': runtime.lock.locked(), 'load_seconds': runtime.load_seconds}
+            'revision': REVISION, 'busy': runtime.busy, 'load_seconds': runtime.load_seconds}
 
 
 @app.post('/api/analyze')
@@ -76,7 +82,7 @@ def analyze(body: Prompt):
 
 @app.get('/api/analysis/{analysis_id}/layers/{layer}')
 def layer_summary(analysis_id: str, layer: int = Path(ge=0, lt=LAYERS),
-                  token: int = Query(default=-1, ge=-1, lt=CONTEXT)):
+                  token: int = Query(default=PEAK, ge=PEAK, lt=CONTEXT)):
     return respond(runtime.layer_summary, analysis_id, layer, token)
 
 
@@ -87,18 +93,19 @@ def neuron_trace(analysis_id: str, layer: int = Path(ge=0, lt=LAYERS), neuron: i
 
 @app.post('/api/stop/{run_id}')
 def stop(run_id: str):
-    if run_id in jobs:
-        jobs[run_id].set()
+    if run_id in active_runs:
+        active_runs[run_id].set()
     return {'ok': True}
 
 
 @app.post('/api/generate')
 async def generate(body: Experiment):
     """Stream the events of one comparison as newline-delimited JSON."""
-    if body.run_id in jobs:
+    if body.run_id in active_runs:
         raise HTTPException(409, 'Run ID already active')
     cancel = threading.Event()
-    jobs[body.run_id] = cancel
+    active_runs[body.run_id] = cancel
+    edits = [e.model_dump() for e in body.edits if e.enabled]
     loop = asyncio.get_running_loop()
     events = asyncio.Queue()
 
@@ -107,11 +114,11 @@ async def generate(body: Experiment):
 
     def worker():
         try:
-            runtime.generate(body.prompt, [e.model_dump() for e in body.edits], body.max_new, cancel, emit)
+            runtime.generate(body.prompt, edits, body.max_new, cancel, emit)
         except Exception as exc:
             emit({'type': 'error', 'message': str(exc)})
         finally:
-            jobs.pop(body.run_id, None)
+            active_runs.pop(body.run_id, None)
             emit({'type': 'done', 'cancelled': cancel.is_set()})
 
     threading.Thread(target=worker, daemon=True).start()

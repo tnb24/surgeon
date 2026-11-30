@@ -5,16 +5,19 @@ import {
   MAX_VALUE,
   MODES,
   NEURONS,
+  PEAK,
   clamp,
   clampInt,
+  neuronKey,
   sameNeuron,
   type Analysis,
   type Edit,
+  type NeuronId,
 } from "./api";
-import { color, label, neuronKey, peak, tokenText } from "./format";
+import { color, label, peak, tokenText } from "./format";
 import { useApi, useStored } from "./hooks";
 
-const defaults: Record<Edit["mode"], number> = {
+const defaultValues: Record<Edit["mode"], number> = {
   add: 5,
   multiply: 2,
   set: 5,
@@ -40,11 +43,12 @@ export function Inspector(props: {
 }) {
   const { analysis, layer, neuron, select, token, edits, setEdits } = props;
   const [mode, setMode] = useState<Edit["mode"]>("add");
-  const [value, setValue] = useState(defaults.add);
-  const [bookmarks, setBookmarks] = useStored<
-    { layer: number; neuron: number }[]
-  >("surgeon-bookmarks", []);
-  const current = { layer, neuron };
+  const [value, setValue] = useState(defaultValues.add);
+  const [bookmarks, setBookmarks] = useStored<NeuronId[]>(
+    "surgeon-bookmarks",
+    [],
+  );
+  const current: NeuronId = { layer, neuron };
   const loaded = useApi<{ trace: number[] }>(
     analysis && `/analysis/${analysis.id}/layers/${layer}/neurons/${neuron}`,
     props.onError,
@@ -113,7 +117,7 @@ export function Inspector(props: {
               key={i}
               title={`Token ${i}: ${trace[i].toFixed(4)}`}
               style={{ background: color(trace[i], traceScale) }}
-              onClick={() => props.setToken(token === i ? -1 : i)}
+              onClick={() => props.setToken(token === i ? PEAK : i)}
               className={token === i ? "token-selected" : ""}
             >
               {tokenText(t)}
@@ -134,7 +138,7 @@ export function Inspector(props: {
             className={m === mode ? "selected" : ""}
             onClick={() => {
               setMode(m);
-              setValue(defaults[m]);
+              setValue(defaultValues[m]);
             }}
           >
             {m}

@@ -12,7 +12,7 @@
     "model": "node scripts/py.mjs scripts/download_model.py",
     "test": "node scripts/py.mjs -m pytest tests -q",
     "test:browser": "node scripts/browser_check.mjs --live",
-    "format": "prettier --write web scripts index.html"
+    "format": "prettier --write web scripts exploration/*.mjs index.html"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

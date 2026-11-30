@@ -22,7 +22,8 @@ def client():
         yield c
 
 
-def run(client, **body):
+def generate_events(client, **body):
+    """Run one comparison and return the events of the stream."""
     response = client.post('/api/generate', json={'prompt': 'The ocean', 'run_id': 'api-test', 'max_new': 4, **body})
     assert response.status_code == 200
     return [json.loads(line) for line in response.text.splitlines()]
@@ -57,7 +58,7 @@ def test_analysis_endpoints(client):
 
 
 def test_generate_stream(client):
-    events = run(client)
+    events = generate_events(client)
     assert events[0]['type'] == 'start' and events[-1] == {'type': 'done', 'cancelled': False}
     text = {e['branch']: e['text'] for e in events if e['type'] == 'text'}
     assert text['baseline'] == text['modified'] != ''
@@ -67,16 +68,18 @@ def test_generate_stream(client):
     probabilities = next(e['items'] for e in events if e['type'] == 'probabilities')
     assert all(p['baseline'] == pytest.approx(p['modified']) for p in probabilities)
 
-    edited = run(client, edits=[{**EDIT, 'neuron': 2130, 'value': 20}])
+    edited = generate_events(client, edits=[{**EDIT, 'neuron': 2130, 'value': 20}])
     shifted = next(e['items'] for e in edited if e['type'] == 'probabilities')
     assert any(abs(p['baseline'] - p['modified']) > 1e-4 for p in shifted)
+    changes = [p['modified'] - p['baseline'] for p in shifted]
+    assert changes == sorted(changes, reverse=True)
 
-    disabled = run(client, edits=[{**EDIT, 'neuron': 2130, 'value': 20, 'enabled': False}])
+    disabled = generate_events(client, edits=[{**EDIT, 'neuron': 2130, 'value': 20, 'enabled': False}])
     unchanged = next(e['items'] for e in disabled if e['type'] == 'probabilities')
     assert all(p['baseline'] == pytest.approx(p['modified']) for p in unchanged)
 
 
 def test_generate_reports_errors(client):
-    events = run(client, prompt=' hello' * 1024)
+    events = generate_events(client, prompt=' hello' * 1024)
     assert [e['type'] for e in events] == ['error', 'done']
     assert client.get('/api/status').json()['busy'] is False

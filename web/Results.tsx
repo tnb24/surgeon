@@ -1,6 +1,6 @@
 import { FlaskConical, Play, Square } from "lucide-react";
-import { MAX_NEW, clampInt, type Edit, type Result } from "./api";
-import { label, neuronKey } from "./format";
+import { MAX_NEW, clampInt, neuronKey, type Edit, type Result } from "./api";
+import { label } from "./format";
 
 const branches = [
   {
@@ -28,7 +28,7 @@ export function Results(props: {
 }) {
   const { result } = props;
   // A result shows the edits of its run, not the current edits.
-  const active = (result?.edits ?? props.edits).filter((e) => e.enabled);
+  const activeEdits = (result?.edits ?? props.edits).filter((e) => e.enabled);
   return (
     <section className="panel results">
       <div className="section-head">
@@ -78,7 +78,7 @@ export function Results(props: {
               <span>
                 {id === "baseline"
                   ? "Original model"
-                  : `${active.length} active edits`}
+                  : `${activeEdits.length} active edits`}
               </span>
             </div>
             <div className="completion">
@@ -93,12 +93,12 @@ export function Results(props: {
             </div>
             {id === "modified" && result && (
               <div className="run-edits">
-                {active.map((e) => (
+                {activeEdits.map((e) => (
                   <span key={neuronKey(e)}>{label(e)}</span>
                 ))}
               </div>
             )}
-            {result?.timing?.[id] && (
+            {result?.timing?.[id] !== undefined && (
               <small className="muted">{result.timing[id].toFixed(2)}s</small>
             )}
           </article>

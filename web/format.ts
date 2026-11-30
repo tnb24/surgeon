@@ -12,9 +12,6 @@ export const peak = (values: number[] | null | undefined) =>
 export const label = (e: Edit) =>
   `L${e.layer} / N${e.neuron} · ${e.mode}${e.mode === "ablate" ? "" : ` ${e.value}`}`;
 
-export const neuronKey = (n: { layer: number; neuron: number }) =>
-  `${n.layer}-${n.neuron}`;
-
 // An empty token is an incomplete part of a character that spans tokens.
 export const tokenText = (t: string) =>
   t === "" ? "⋯" : t.replace(/\n/g, "↵\n");

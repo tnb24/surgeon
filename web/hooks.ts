@@ -21,7 +21,7 @@ export function useApi<T>(
   return loaded?.path === path ? loaded.data : null;
 }
 
-// Keep a JSON value in localStorage.
+// Keep a JSON value in localStorage. Without storage, keep the value in memory.
 export function useStored<T>(key: string, initial: T) {
   const [value, setValue] = useState<T>(() => {
     try {
@@ -31,7 +31,11 @@ export function useStored<T>(key: string, initial: T) {
     }
   });
   useEffect(() => {
-    localStorage.setItem(key, JSON.stringify(value));
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Storage is full or blocked. The value stays in memory.
+    }
   }, [key, value]);
   return [value, setValue] as const;
 }
