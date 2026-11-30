@@ -105,7 +105,7 @@ async def generate(body: Experiment):
         raise HTTPException(409, 'Run ID already active')
     cancel = threading.Event()
     active_runs[body.run_id] = cancel
-    edits = [e.model_dump() for e in body.edits if e.enabled]
+    edits = [e.model_dump() for e in body.edits]
     loop = asyncio.get_running_loop()
     events = asyncio.Queue()
 

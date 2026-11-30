@@ -72,6 +72,17 @@ def test_cached_decode_matches_full_pass(runtime, edits):
             assert_logits_close(cached.logits[:, -1], full.logits[:, -1])
 
 
+def test_generate_ignores_disabled_edit(runtime):
+    prompt = 'The city was quiet after the rain. In the distance,'
+    disabled = {**edit('add', 20, neuron=2130), 'enabled': False}
+    events = []
+    runtime.generate(prompt, [disabled], 1, threading.Event(), events.append)
+    text = {e['branch']: e['text'] for e in events if e['type'] == 'text'}
+    assert text['modified'] == text['baseline']
+    probabilities = next(e['items'] for e in events if e['type'] == 'probabilities')
+    assert all(p['modified'] == p['baseline'] for p in probabilities)
+
+
 def test_cancelled_run_clears_state(runtime):
     cancel = threading.Event()
 
@@ -118,6 +129,12 @@ def test_analysis_summary_and_trace(runtime):
     assert trace[summary['positions'][NEURON]] == summary['values'][NEURON]
     with pytest.raises(LookupError):
         runtime.layer_summary('expired', LAYER)
+
+
+def test_layer_summary_rejects_negative_token_below_peak(runtime):
+    analysis = runtime.analyze('The ocean is blue.')
+    with pytest.raises(ValueError, match='Invalid token index'):
+        runtime.layer_summary(analysis['id'], LAYER, token=-2)
 
 
 def test_encode_limits(runtime):

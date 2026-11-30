@@ -171,7 +171,7 @@ class Runtime:
     def layer_summary(self, analysis_id, layer, token=PEAK):
         """Return one value for each neuron: the peak (token = PEAK) or the value at `token`."""
         acts = self.layer_activations(analysis_id, layer)
-        if token >= acts.shape[0]:
+        if not PEAK <= token < acts.shape[0]:
             raise ValueError('Invalid token index')
         positions = acts.abs().argmax(dim=0) if token == PEAK else torch.full((NEURONS,), token, dtype=torch.long)
         values = acts[positions, torch.arange(NEURONS)]
@@ -192,7 +192,7 @@ class Runtime:
             try:
                 self.edits = []
                 baseline = self.decode('baseline', ids, max_new, cancel, emit)
-                self.edits = edits
+                self.edits = [edit for edit in edits if edit.get('enabled', True)]
                 modified = self.decode('modified', ids, max_new, cancel, emit)
             except Cancelled:
                 return
