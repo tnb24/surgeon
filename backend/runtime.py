@@ -48,10 +48,12 @@ class Cancelled(Exception):
 
 
 def pretrained(cls, **options):
-    """Load from the local cache. Download only when the cache has no copy."""
+    """Load from the local cache. Download only when the cache has no complete copy."""
     try:
         return cls.from_pretrained(MODEL, revision=REVISION, local_files_only=True, **options)
-    except OSError:
+    except Exception:
+        # A partial cache does not always give OSError. When the cache has
+        # config.json but no weights file, Transformers 4.57 gives AttributeError.
         return cls.from_pretrained(MODEL, revision=REVISION, **options)
 
 

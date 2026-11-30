@@ -127,8 +127,11 @@ The runtime tests use the real pinned checkpoint. They prove these properties:
 - Cached decoding matches a full recomputation, with and without an edit.
 - A cancelled run or a failed run does not change the next run.
 
-The browser check needs Chromium: `npx playwright install chromium`.
-[docs/VERIFICATION.md](docs/VERIFICATION.md) records the measured results and the limits.
+The browser check requires Chromium (`npx playwright install chromium`). It exercises analysis, comparison, export/import, reset, cancellation, keyboard navigation, and the mobile layout. [Recorded browser results](docs/browser-evidence.json)
+
+### Measured performance
+
+On November 13, 2026, the Windows CPU run used float32 and eight PyTorch threads. Loading the pinned model from cache took 0.42 s. Analysis took 0.11 s for 12 tokens (0.36 s on the first request) and 0.78 s for 480 tokens. With a 12-token prompt, the first generated token arrived in 0.10 s. Cached decoding ran at 15–19 tokens per second per branch.
 
 ## Project layout
 
@@ -145,7 +148,7 @@ web/hooks.ts          Data fetch hook and localStorage hook
 tests/                Runtime tests and API tests (pytest)
 scripts/              Development server, model download, browser check
 exploration/          Scripts, data, and screenshots for the findings
-docs/                 Design plan, verification record, screenshots
+docs/                 Browser check results, example export, screenshots
 ```
 
 ## Limits
@@ -158,7 +161,6 @@ docs/                 Design plan, verification record, screenshots
 
 The interaction design follows [neuron-explorer](https://github.com/lyramakesmusic/neuron-explorer).
 Surgeon is a separate, smaller implementation for GPT-2.
-[docs/PLAN.md](docs/PLAN.md) records the design.
 
 ## License
 
