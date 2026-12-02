@@ -1,17 +1,23 @@
-import { FlaskConical, Play, Square } from "lucide-react";
-import { MAX_NEW, clampInt, neuronKey, type Edit, type Result } from "./api";
+import { Play, Square } from "lucide-react";
+import {
+  NEW_TOKENS,
+  enabledEdits,
+  neuronKey,
+  type Edit,
+  type Result,
+} from "./api";
 import { label } from "./format";
 
 const branches = [
   {
     id: "baseline",
-    title: "Baseline",
-    placeholder: "The original continuation will appear here.",
+    title: "Original",
+    placeholder: "The continuation of the unmodified model.",
   },
   {
     id: "modified",
-    title: "Modified",
-    placeholder: "See how your intervention changes the continuation.",
+    title: "Edited",
+    placeholder: "The continuation with your interventions.",
   },
 ] as const;
 
@@ -19,8 +25,6 @@ export function Results(props: {
   result: Result | null;
   stale: boolean;
   edits: Edit[];
-  maxNew: number;
-  setMaxNew: (count: number) => void;
   running: boolean;
   disabled: boolean;
   onRun: () => void;
@@ -28,58 +32,36 @@ export function Results(props: {
 }) {
   const { result } = props;
   // A result shows the edits of its run, not the current edits.
-  const activeEdits = (result?.edits ?? props.edits).filter((e) => e.enabled);
+  const activeEdits = enabledEdits(result?.edits ?? props.edits);
   return (
-    <section className="panel results">
-      <div className="section-head">
-        <h2>
-          <FlaskConical size={18} /> The experiment
-        </h2>
-        <div className="run-controls">
-          <label>
-            New tokens{" "}
-            <input
-              aria-label="New tokens"
-              type="number"
-              min={1}
-              max={MAX_NEW}
-              value={props.maxNew}
-              onChange={(e) =>
-                props.setMaxNew(clampInt(+e.target.value, 1, MAX_NEW))
-              }
-            />
-          </label>
-          {props.running ? (
-            <button className="primary" onClick={props.onStop}>
-              <Square size={14} /> Stop
-            </button>
-          ) : (
-            <button
-              className="primary"
-              disabled={props.disabled}
-              onClick={props.onRun}
-            >
-              <Play size={14} /> Run comparison
-            </button>
-          )}
-        </div>
+    <section className="glass results" aria-label="Output">
+      <div className="card-head">
+        <h2>Output</h2>
+        {props.running ? (
+          <button className="primary" onClick={props.onStop}>
+            <Square size={13} /> Stop
+          </button>
+        ) : (
+          <button
+            className="primary"
+            disabled={props.disabled}
+            onClick={props.onRun}
+          >
+            <Play size={13} /> Run comparison
+          </button>
+        )}
       </div>
       <div className="result-meta">
-        GREEDY DECODING · SAME STARTING PROMPT
+        <span>{NEW_TOKENS} new tokens</span>
         {props.stale && <b>Settings changed — run again</b>}
         {result?.cancelled && <b>Stopped · partial output</b>}
       </div>
       <div className="comparison">
         {branches.map(({ id, title, placeholder }) => (
-          <article key={id}>
+          <article key={id} className={id}>
             <div className="branch-title">
-              <i className={id} />
+              <i />
               <h3>{title}</h3>
-              <span>
-                {id === "baseline"
-                  ? "Original model"
-                  : `${activeEdits.length} active edits`}
-              </span>
             </div>
             <div className="completion">
               {result ? (
@@ -91,15 +73,12 @@ export function Results(props: {
                 <p className="placeholder">{placeholder}</p>
               )}
             </div>
-            {id === "modified" && result && (
+            {id === "modified" && result && activeEdits.length > 0 && (
               <div className="run-edits">
                 {activeEdits.map((e) => (
                   <span key={neuronKey(e)}>{label(e)}</span>
                 ))}
               </div>
-            )}
-            {result?.timing?.[id] !== undefined && (
-              <small className="muted">{result.timing[id].toFixed(2)}s</small>
             )}
           </article>
         ))}
@@ -108,12 +87,12 @@ export function Results(props: {
         <div className="probabilities">
           <h3>Next token at the shared prompt</h3>
           <p className="hint">
-            Probability shifts before the continuations diverge.
+            The first new token only. Later tokens have different contexts.
           </p>
           <div className="prob-row labels">
             <span>Token</span>
-            <span>Baseline</span>
-            <span>Modified</span>
+            <span>Original</span>
+            <span>Edited</span>
             <span>Change</span>
           </div>
           {result.probabilities.map((p, i) => (
@@ -121,9 +100,7 @@ export function Results(props: {
               <code>{JSON.stringify(p.token)}</code>
               <span>{(p.baseline * 100).toFixed(2)}%</span>
               <span>{(p.modified * 100).toFixed(2)}%</span>
-              <span
-                className={p.modified >= p.baseline ? "accent" : "negative"}
-              >
+              <span className={p.modified >= p.baseline ? "up" : "down"}>
                 {p.modified >= p.baseline ? "+" : ""}
                 {((p.modified - p.baseline) * 100).toFixed(2)} pp
               </span>

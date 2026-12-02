@@ -4,11 +4,13 @@ export const LAYERS = 12;
 export const NEURONS = 3072;
 export const GRID_COLUMNS = 64;
 export const MAX_EDITS = 16;
-export const MAX_NEW = 256;
+// Each branch of a comparison writes this number of new tokens.
+export const NEW_TOKENS = 48;
 export const MAX_VALUE = 10000;
 // The token index that selects the peak activation of each neuron.
 export const PEAK = -1;
 export const MODES = ["add", "multiply", "set", "ablate"] as const;
+export const BRANCHES = ["baseline", "modified"] as const;
 
 export type NeuronId = { layer: number; neuron: number };
 export type Edit = NeuronId & {
@@ -20,14 +22,16 @@ export type Status = {
   state: string;
   device: string;
   error: string | null;
-  model?: string;
-  revision?: string;
 };
+export type Branch = (typeof BRANCHES)[number];
+// `edited` is true when the server also captured the run with `edits`.
 export type Analysis = {
   id: string;
   tokens: string[];
   seconds: number;
+  edited: boolean;
   prompt: string;
+  edits: Edit[];
 };
 // One value for each neuron of a layer, and the token position of that value.
 export type Summary = { values: number[]; positions: number[] };
@@ -35,21 +39,10 @@ export type Probability = { token: string; baseline: number; modified: number };
 export type Result = {
   prompt: string;
   edits: Edit[];
-  max_new: number;
   baseline: string;
   modified: string;
   probabilities?: Probability[];
   cancelled?: boolean;
-  timing?: Record<string, number>;
-};
-export type Experiment = {
-  version: 1;
-  model?: string;
-  revision?: string;
-  prompt: string;
-  edits: Edit[];
-  max_new: number;
-  result: Result | null;
 };
 export type StreamEvent =
   | { type: "start"; prompt_tokens: number }
@@ -68,6 +61,7 @@ export const message = (e: unknown) =>
 export const neuronKey = (n: NeuronId) => `${n.layer}-${n.neuron}`;
 export const sameNeuron = (a: NeuronId, b: NeuronId) =>
   a.layer === b.layer && a.neuron === b.neuron;
+export const enabledEdits = (edits: Edit[]) => edits.filter((e) => e.enabled);
 
 // Convert an error response to one readable message.
 async function fail(r: Response): Promise<never> {
@@ -105,6 +99,22 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   return r.ok ? r.json() : fail(r);
 }
 
+// Return the activations of all layers at one token: LAYERS × NEURONS values.
+export async function tokenActivations(
+  analysisId: string,
+  token: number,
+  branch: Branch,
+): Promise<Float32Array> {
+  const r = await request(
+    `/analysis/${analysisId}/tokens/${token}?branch=${branch}`,
+  );
+  if (!r.ok) await fail(r);
+  const values = new Float32Array(await r.arrayBuffer());
+  if (values.length !== LAYERS * NEURONS)
+    throw Error("The server sent an incomplete activation frame.");
+  return values;
+}
+
 // Read a newline-delimited JSON response one event at a time.
 export async function* stream(
   path: string,
@@ -125,68 +135,4 @@ export async function* stream(
       pending = pending.slice(end + 1);
     }
   }
-}
-
-const isInt = (n: any, low: number, high: number) =>
-  Number.isInteger(n) && n >= low && n <= high;
-
-const isTokenCount = (n: any) => isInt(n, 1, MAX_NEW);
-
-function isEdit(e: any): e is Edit {
-  return (
-    !!e &&
-    isInt(e.layer, 0, LAYERS - 1) &&
-    isInt(e.neuron, 0, NEURONS - 1) &&
-    MODES.includes(e.mode) &&
-    Number.isFinite(e.value) &&
-    Math.abs(e.value) <= MAX_VALUE &&
-    typeof e.enabled === "boolean"
-  );
-}
-
-function isEditList(edits: any): edits is Edit[] {
-  return (
-    Array.isArray(edits) &&
-    edits.length <= MAX_EDITS &&
-    edits.every(isEdit) &&
-    new Set(edits.map(neuronKey)).size === edits.length
-  );
-}
-
-function isProbability(p: any): p is Probability {
-  return (
-    !!p &&
-    typeof p.token === "string" &&
-    Number.isFinite(p.baseline) &&
-    Number.isFinite(p.modified)
-  );
-}
-
-// Check the fields of a saved result. The caller checks the edits.
-function isResult(r: any): r is Result {
-  return (
-    typeof r.prompt === "string" &&
-    typeof r.baseline === "string" &&
-    typeof r.modified === "string" &&
-    isTokenCount(r.max_new) &&
-    (!r.probabilities ||
-      (Array.isArray(r.probabilities) &&
-        r.probabilities.every(isProbability))) &&
-    (!r.timing || Object.values(r.timing).every(Number.isFinite))
-  );
-}
-
-// Validate a saved experiment file. Throw an Error for invalid data.
-export function parseExperiment(d: any): Experiment {
-  if (
-    d?.version !== 1 ||
-    typeof d.prompt !== "string" ||
-    !isTokenCount(d.max_new)
-  )
-    throw Error("Invalid experiment file");
-  const r = d.result;
-  if (r && !isResult(r)) throw Error("Invalid saved result");
-  if (!isEditList(d.edits) || (r && !isEditList(r.edits)))
-    throw Error("Invalid neuron intervention");
-  return { ...d, result: r || null };
 }

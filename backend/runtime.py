@@ -24,6 +24,7 @@ LAYERS = 12
 NEURONS = 3072
 CONTEXT = 1024
 PEAK = -1  # The token index that selects the peak activation of each neuron.
+BRANCHES = ('baseline', 'modified')
 TOP_TOKENS = 8
 MAX_THREADS = 8
 
@@ -101,17 +102,16 @@ class Runtime:
         """Return the pre-hook that captures and edits the activations of one layer."""
         def hook(module, inputs):
             h = inputs[0]
-            if self.capture is not None:
-                # The edits below change a copy, thus the capture can keep a view of `h`.
-                self.capture[layer] = h[0].detach().float().cpu()
             edits = [e for e in self.edits if e['layer'] == layer]
-            if not edits:
-                return None
-            h = h.clone()
-            for e in edits:
-                n = e['neuron']
-                h[..., n] = OPERATIONS[e['mode']](h[..., n], e['value'])
-            return (h,)
+            if edits:
+                h = h.clone()
+                for e in edits:
+                    n = e['neuron']
+                    h[..., n] = OPERATIONS[e['mode']](h[..., n], e['value'])
+            if self.capture is not None:
+                # The capture keeps the activations after the edits.
+                self.capture[layer] = h[0].detach().float().cpu()
+            return (h,) if edits else None
         return hook
 
     @contextmanager
@@ -153,22 +153,48 @@ class Runtime:
         labels[-1] += decoder.decode(b'', final=True)
         return labels
 
-    def analyze(self, prompt):
-        """Run the unmodified model and keep the activations of all layers."""
+    def capture_run(self, ids, edits):
+        """Run the model with `edits` and return the activations of all layers."""
+        self.edits = edits
+        self.capture = {}
+        self.model(ids, use_cache=False)
+        return torch.stack([self.capture[layer] for layer in range(LAYERS)])
+
+    def analyze(self, prompt, edits=()):
+        """Keep the activations of all layers for the unmodified model.
+
+        When `edits` has an enabled edit, also keep the activations of the edited model.
+        """
         with self.job():
             start = time.perf_counter()
             ids = self.encode(prompt)
-            self.capture = {}
-            self.model(ids, use_cache=False)
+            edits = [edit for edit in edits if edit.get('enabled', True)]
+            acts = {'baseline': self.capture_run(ids, [])}
+            if edits:
+                acts['modified'] = self.capture_run(ids, edits)
             tokens = self.token_labels(ids[0].tolist())
-            self.analysis = {'id': uuid.uuid4().hex, 'tokens': tokens, 'acts': self.capture}
-            return {'id': self.analysis['id'], 'tokens': tokens, 'seconds': time.perf_counter() - start}
+            self.analysis = {'id': uuid.uuid4().hex, 'tokens': tokens, 'acts': acts}
+            return {'id': self.analysis['id'], 'tokens': tokens, 'edited': bool(edits),
+                    'seconds': time.perf_counter() - start}
 
-    def layer_activations(self, analysis_id, layer):
+    def branch_activations(self, analysis_id, branch='baseline'):
+        """Return the activations of one branch, with the shape (layer, token, neuron)."""
         a = self.analysis
         if not a or a['id'] != analysis_id:
             raise LookupError('This analysis has expired. Analyze the prompt again.')
-        return a['acts'][layer]
+        if branch not in a['acts']:
+            raise LookupError('This analysis has no edited run. Add an edit and analyze again.')
+        return a['acts'][branch]
+
+    def layer_activations(self, analysis_id, layer):
+        return self.branch_activations(analysis_id)[layer]
+
+    def token_activations(self, analysis_id, token, branch='baseline'):
+        """Return the activations of all layers at one token, with the shape (layer, neuron)."""
+        acts = self.branch_activations(analysis_id, branch)
+        if not 0 <= token < acts.shape[1]:
+            raise ValueError('Invalid token index')
+        return acts[:, token]
 
     def layer_summary(self, analysis_id, layer, token=PEAK):
         """Return one value for each neuron: the peak (token = PEAK) or the value at `token`."""

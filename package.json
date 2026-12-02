@@ -17,12 +17,14 @@
   "dependencies": {
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "three": "^0.181.2"
   },
   "devDependencies": {
     "@playwright/test": "^1.49.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.181.0",
     "@vitejs/plugin-react": "^4.3.4",
     "prettier": "^3.9.10",
     "typescript": "~5.7.2",

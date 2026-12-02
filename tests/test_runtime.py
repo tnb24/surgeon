@@ -123,7 +123,7 @@ def test_analysis_summary_and_trace(runtime):
     a = runtime.analyze('The ocean is full of life.')
     summary = runtime.layer_summary(a['id'], LAYER)
     trace = runtime.neuron_trace(a['id'], LAYER, NEURON)['trace']
-    assert len(runtime.analysis['acts']) == 12
+    assert runtime.analysis['acts']['baseline'].shape[0] == 12
     assert len(summary['values']) == 3072
     assert len(trace) == len(a['tokens'])
     assert trace[summary['positions'][NEURON]] == summary['values'][NEURON]
@@ -142,3 +142,28 @@ def test_encode_limits(runtime):
         runtime.encode(' hello' * 1024, 1)
     with pytest.raises(ValueError):
         runtime.encode('')
+
+
+def test_analysis_captures_the_edited_run(runtime):
+    prompt = 'The city was quiet after the rain.'
+    plain = runtime.analyze(prompt)
+    assert plain['edited'] is False
+    base = runtime.token_activations(plain['id'], 2, 'baseline')
+    with pytest.raises(LookupError):
+        runtime.token_activations(plain['id'], 2, 'modified')
+
+    edited = runtime.analyze(prompt, [edit('set', 7), {**edit('add', 50, neuron=1), 'enabled': False}])
+    assert edited['edited'] is True
+    assert runtime.edits == [] and runtime.capture is None
+    torch.testing.assert_close(runtime.token_activations(edited['id'], 2, 'baseline'), base)
+    modified = runtime.token_activations(edited['id'], 2, 'modified')
+    assert modified.shape == (12, 3072)
+    # The edited neuron shows the edited value. Earlier layers do not change.
+    assert modified[LAYER, NEURON] == 7
+    torch.testing.assert_close(modified[:LAYER], base[:LAYER])
+    # A disabled edit does not change its neuron.
+    assert modified[LAYER, 1] == base[LAYER, 1]
+    # The edit changes the activations of later layers.
+    assert (modified[LAYER + 1:] - base[LAYER + 1:]).abs().max() > 1e-3
+    with pytest.raises(ValueError, match='Invalid token index'):
+        runtime.token_activations(edited['id'], len(edited['tokens']), 'baseline')

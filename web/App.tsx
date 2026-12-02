@@ -1,26 +1,34 @@
-import { useEffect, useRef, useState } from "react";
-import { Activity, Download, Upload, X } from "lucide-react";
 import {
-  LAYERS,
-  NEURONS,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
+import { X } from "lucide-react";
+import {
+  NEW_TOKENS,
   PEAK,
   api,
+  enabledEdits,
   message,
-  parseExperiment,
   stream,
   type Analysis,
   type Edit,
-  type Experiment,
   type Result,
   type Status,
   type StreamEvent,
 } from "./api";
+import { useApi } from "./hooks";
 import { Inspector } from "./Inspector";
-import { NeuronBrowser } from "./NeuronBrowser";
 import { PromptPanel, initialPrompt } from "./PromptPanel";
 import { Results } from "./Results";
+import { Stage } from "./Stage";
+import { TopNeurons } from "./TopNeurons";
 
 const POLL_MS = 2000;
+// At this width and wider, the panels float over a full-screen network.
+const WIDE = 1100;
 const offline: Status = {
   state: "offline",
   device: "",
@@ -32,11 +40,6 @@ function applyEvent(result: Result, event: StreamEvent): Result {
   switch (event.type) {
     case "text":
       return { ...result, [event.branch]: event.text };
-    case "timing":
-      return {
-        ...result,
-        timing: { ...result.timing, [event.branch]: event.seconds },
-      };
     case "probabilities":
       return { ...result, probabilities: event.items };
     case "done":
@@ -46,16 +49,31 @@ function applyEvent(result: Result, event: StreamEvent): Result {
   }
 }
 
-function downloadJson(fileName: string, data: unknown) {
-  const url = URL.createObjectURL(
-    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
-  );
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  URL.revokeObjectURL(url);
+// Return the screen space that the left and right panels cover, in CSS pixels.
+function useInsets() {
+  const left = useRef<HTMLDivElement>(null);
+  const right = useRef<HTMLDivElement>(null);
+  const [insets, setInsets] = useState({ left: 0, right: 0 });
+  useEffect(() => {
+    const measure = () => {
+      if (innerWidth < WIDE || !left.current || !right.current)
+        return setInsets({ left: 0, right: 0 });
+      setInsets({
+        left: Math.round(left.current.getBoundingClientRect().right),
+        right: Math.round(
+          innerWidth - right.current.getBoundingClientRect().left,
+        ),
+      });
+    };
+    measure();
+    addEventListener("resize", measure);
+    return () => removeEventListener("resize", measure);
+  }, []);
+  return { left, right, insets };
 }
+
+const sameRun = (a: string, b: Edit[], c: string, d: Edit[]) =>
+  JSON.stringify([a, enabledEdits(b)]) === JSON.stringify([c, enabledEdits(d)]);
 
 // The App owns the experiment: prompt, selection, edits, and result.
 // Each panel owns the state that only that panel uses.
@@ -71,12 +89,17 @@ export default function App() {
   const [token, setToken] = useState(PEAK);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [edits, setEdits] = useState<Edit[]>([]);
-  const [maxNew, setMaxNew] = useState(48);
   const [result, setResult] = useState<Result | null>(null);
   const [busy, setBusy] = useState<"" | "Analyzing" | "Generating">("");
   const [error, setError] = useState("");
   const runId = useRef("");
-  const fileInput = useRef<HTMLInputElement>(null);
+  const stopped = useRef(false);
+  const { left, right, insets } = useInsets();
+  const trace =
+    useApi<{ trace: number[] }>(
+      analysis && `/analysis/${analysis.id}/layers/${layer}/neurons/${neuron}`,
+      setError,
+    )?.trace ?? null;
 
   useEffect(() => {
     let live = true;
@@ -95,24 +118,28 @@ export default function App() {
   const ready = status.state === "ready";
   const blocked = !!busy || !ready || !prompt.trim();
   const stale =
-    !!result &&
-    JSON.stringify([result.prompt, result.edits, result.max_new]) !==
-      JSON.stringify([prompt, edits, maxNew]);
+    !!result && !sameRun(result.prompt, result.edits, prompt, edits);
 
-  function select(nextLayer: number, nextNeuron: number) {
+  const select = useCallback((nextLayer: number, nextNeuron: number) => {
     setLayer(nextLayer);
     setNeuron(nextNeuron);
+  }, []);
+  // Capture the activations of the prompt, with and without the enabled edits.
+  async function capture() {
+    const text = prompt;
+    const used = structuredClone(enabledEdits(edits));
+    const a = await api<Omit<Analysis, "prompt" | "edits">>("/analyze", {
+      prompt: text,
+      edits: used,
+    });
+    setToken(PEAK);
+    setAnalysis({ ...a, prompt: text, edits: used });
   }
   async function analyze() {
     setError("");
     setBusy("Analyzing");
-    const text = prompt;
     try {
-      const a = await api<Omit<Analysis, "prompt">>("/analyze", {
-        prompt: text,
-      });
-      setToken(PEAK);
-      setAnalysis({ ...a, prompt: text });
+      await capture();
     } catch (e) {
       setError(message(e));
     } finally {
@@ -125,17 +152,25 @@ export default function App() {
     setResult({
       prompt,
       edits: structuredClone(edits),
-      max_new: maxNew,
       baseline: "",
       modified: "",
     });
     runId.current = crypto.randomUUID();
+    stopped.current = false;
     try {
+      // The network view shows the same edits as the comparison.
+      if (!analysis || !sameRun(analysis.prompt, analysis.edits, prompt, edits))
+        await capture();
+      // A stop during the capture cancels the run before it starts.
+      if (stopped.current) {
+        setResult((old) => old && { ...old, cancelled: true });
+        return;
+      }
       let finished = false;
       const events = stream("/generate", {
         prompt,
         edits,
-        max_new: maxNew,
+        max_new: NEW_TOKENS,
         run_id: runId.current,
       });
       for await (const event of events) {
@@ -153,98 +188,38 @@ export default function App() {
     }
   }
   function stop() {
+    stopped.current = true;
     api("/stop/" + runId.current, {}).catch((e) => setError(message(e)));
-  }
-  function exportExperiment() {
-    const experiment: Experiment = {
-      version: 1,
-      model: status.model,
-      revision: status.revision,
-      prompt,
-      edits,
-      max_new: maxNew,
-      result,
-    };
-    downloadJson("surgeon-experiment.json", experiment);
-  }
-  async function importExperiment(file: File) {
-    if (busy) return;
-    try {
-      const experiment = parseExperiment(JSON.parse(await file.text()));
-      setPrompt(experiment.prompt);
-      setEdits(experiment.edits);
-      setMaxNew(experiment.max_new);
-      setResult(experiment.result);
-      setAnalysis(null);
-      setToken(PEAK);
-      setError("");
-    } catch (e) {
-      setError(message(e));
-    }
   }
   return (
     <>
       <header>
         <a className="brand" href="/">
-          <Activity size={23} />
-          <b>surgeon</b>
-          <span>NEURON PLAYGROUND</span>
+          <h1>surgeon</h1>
         </a>
-        <div className="header-actions">
-          <span className={"status " + (ready ? "ready" : "")}>
-            <i />
-            {ready
-              ? `GPT-2 small · ${status.device.toUpperCase()}`
-              : status.state}
-          </span>
-          <button
-            disabled={!!busy}
-            onClick={() => fileInput.current?.click()}
-            title="Import experiment"
-          >
-            <Upload size={16} />
-            <span>Import</span>
-          </button>
-          <button onClick={exportExperiment}>
-            <Download size={16} />
-            <span>Save experiment</span>
-          </button>
-          <input
-            ref={fileInput}
-            hidden
-            type="file"
-            accept=".json"
-            onChange={async (e) => {
-              const input = e.currentTarget;
-              if (input.files?.[0]) await importExperiment(input.files[0]);
-              input.value = "";
-            }}
-          />
-        </div>
       </header>
-      <main>
-        <div className="intro">
-          <div>
-            <span className="eyebrow">OPEN THE BLACK BOX</span>
-            <h1>A small change. A different thought.</h1>
-            <p>
-              Find a neuron, change its activation, and see what GPT-2 writes.
-            </p>
-          </div>
-          <span className="model-tag">
-            {LAYERS} layers <span>×</span> {NEURONS.toLocaleString("en-US")}{" "}
-            neurons
-          </span>
-        </div>
-        {(error || status.error) && (
-          <div role="alert" className="error">
-            {error || status.error}
-            <button aria-label="Dismiss error" onClick={() => setError("")}>
-              <X size={16} />
-            </button>
-          </div>
-        )}
-        <div className="workspace">
+      <main
+        className="cockpit"
+        style={
+          {
+            "--inset-left": `${insets.left}px`,
+            "--inset-right": `${insets.right}px`,
+          } as CSSProperties
+        }
+      >
+        <Stage
+          analysis={analysis}
+          layer={layer}
+          neuron={neuron}
+          select={select}
+          token={token}
+          setToken={setToken}
+          edits={edits}
+          trace={trace}
+          onError={setError}
+          insets={insets}
+        />
+        <div className="left-column" ref={left}>
           <PromptPanel
             prompt={prompt}
             setPrompt={setPrompt}
@@ -253,14 +228,12 @@ export default function App() {
             disabled={blocked}
             onAnalyze={analyze}
           />
-          <NeuronBrowser
+          <TopNeurons
             analysis={analysis}
             layer={layer}
-            setLayer={setLayer}
             neuron={neuron}
-            setNeuron={setNeuron}
+            select={select}
             token={token}
-            setToken={setToken}
             onError={setError}
           />
           <Inspector
@@ -268,29 +241,31 @@ export default function App() {
             layer={layer}
             neuron={neuron}
             select={select}
-            token={token}
-            setToken={setToken}
+            trace={trace}
             edits={edits}
             setEdits={setEdits}
             onError={setError}
           />
+        </div>
+        <div className="right-column" ref={right}>
           <Results
             result={result}
             stale={stale}
             edits={edits}
-            maxNew={maxNew}
-            setMaxNew={setMaxNew}
             running={busy === "Generating"}
             disabled={blocked}
             onRun={generate}
             onStop={stop}
           />
         </div>
-        <footer>
-          <span>SURGEON / GPT-2 SMALL</span>
-          <span>Explore a response. Test a hypothesis.</span>
-          <span>Local inference · 124M parameters</span>
-        </footer>
+        {(error || status.error) && (
+          <div role="alert" className="error">
+            {error || status.error}
+            <button aria-label="Dismiss error" onClick={() => setError("")}>
+              <X size={14} />
+            </button>
+          </div>
+        )}
       </main>
     </>
   );

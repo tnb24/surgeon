@@ -1,6 +1,7 @@
 import json
 import time
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -55,6 +56,27 @@ def test_analysis_endpoints(client):
     assert client.get(f'/api/analysis/{a["id"]}/layers/12').status_code == 422
     assert client.get('/api/analysis/unknown/layers/6').status_code == 404
     assert client.post('/api/analyze', json={'prompt': ' hello' * 1025}).status_code == 400
+
+
+def test_token_activations(client):
+    a = client.post('/api/analyze', json={'prompt': 'The ocean is full of life.', 'edits': [EDIT]}).json()
+    assert a['edited'] is True
+    url = f'/api/analysis/{a["id"]}/tokens/2'
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'application/octet-stream'
+    values = np.frombuffer(response.content, dtype='<f4').reshape(12, 3072)
+    trace = client.get(f'/api/analysis/{a["id"]}/layers/6/neurons/123').json()['trace']
+    assert values[6, 123] == pytest.approx(trace[2])
+    modified = np.frombuffer(client.get(url, params={'branch': 'modified'}).content, dtype='<f4').reshape(12, 3072)
+    assert modified[6, 123] == pytest.approx(trace[2] + EDIT['value'], abs=1e-5)
+    assert client.get(url, params={'branch': 'other'}).status_code == 422
+    assert client.get(f'/api/analysis/{a["id"]}/tokens/{len(a["tokens"])}').status_code == 400
+    plain = client.post('/api/analyze', json={'prompt': 'The ocean'}).json()
+    assert plain['edited'] is False
+    assert client.get(f'/api/analysis/{plain["id"]}/tokens/0', params={'branch': 'modified'}).status_code == 404
+    invalid = {'prompt': 'The ocean', 'edits': [EDIT, EDIT]}
+    assert client.post('/api/analyze', json=invalid).status_code == 422
 
 
 def test_generate_stream(client):

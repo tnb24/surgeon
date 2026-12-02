@@ -1,11 +1,10 @@
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { ArrowRight, Bookmark, RotateCcw, X } from "lucide-react";
 import {
   MAX_EDITS,
   MAX_VALUE,
   MODES,
   NEURONS,
-  PEAK,
   clamp,
   clampInt,
   neuronKey,
@@ -14,8 +13,8 @@ import {
   type Edit,
   type NeuronId,
 } from "./api";
-import { color, label, peak, tokenText } from "./format";
-import { useApi, useStored } from "./hooks";
+import { label, tokenText } from "./format";
+import { useStored } from "./hooks";
 
 const defaultValues: Record<Edit["mode"], number> = {
   add: 5,
@@ -24,24 +23,33 @@ const defaultValues: Record<Edit["mode"], number> = {
   ablate: 0,
 };
 const valueLabels: Record<Edit["mode"], string> = {
-  add: "Activation value",
-  multiply: "Multiplier",
-  set: "Activation value",
-  ablate: "Set activation to zero",
+  add: "Add",
+  multiply: "Times",
+  set: "Value",
+  ablate: "Zero",
 };
+
+// The largest activation of the trace and the token of that activation.
+function peakOf(trace: number[] | null, tokens: string[] | undefined) {
+  if (!trace?.length || trace.length !== tokens?.length) return null;
+  let best = 0;
+  trace.forEach((v, i) => {
+    if (Math.abs(v) > Math.abs(trace[best])) best = i;
+  });
+  return { value: trace[best], token: tokens[best] };
+}
 
 export function Inspector(props: {
   analysis: Analysis | null;
   layer: number;
   neuron: number;
   select: (layer: number, neuron: number) => void;
-  token: number;
-  setToken: (token: number) => void;
+  trace: number[] | null;
   edits: Edit[];
   setEdits: Dispatch<SetStateAction<Edit[]>>;
   onError: (text: string) => void;
 }) {
-  const { analysis, layer, neuron, select, token, edits, setEdits } = props;
+  const { analysis, layer, neuron, select, edits, setEdits } = props;
   const [mode, setMode] = useState<Edit["mode"]>("add");
   const [value, setValue] = useState(defaultValues.add);
   const [bookmarks, setBookmarks] = useStored<NeuronId[]>(
@@ -49,12 +57,7 @@ export function Inspector(props: {
     [],
   );
   const current: NeuronId = { layer, neuron };
-  const loaded = useApi<{ trace: number[] }>(
-    analysis && `/analysis/${analysis.id}/layers/${layer}/neurons/${neuron}`,
-    props.onError,
-  );
-  const trace = loaded?.trace;
-  const traceScale = useMemo(() => peak(trace), [trace]);
+  const top = peakOf(props.trace, analysis?.tokens);
 
   function addEdit() {
     const edit = { ...current, mode, value, enabled: true };
@@ -75,19 +78,18 @@ export function Inspector(props: {
     );
   }
   return (
-    <section className="panel inspector">
-      <div className="section-head">
-        <h2>
-          <span>03</span> Make an intervention
-        </h2>
+    <section className="glass inspector" aria-label="Make an intervention">
+      <div className="card-head">
+        <h2>Make an intervention</h2>
         <button
           aria-label="Bookmark neuron"
           className={
-            bookmarks.some((b) => sameNeuron(b, current)) ? "accent" : ""
+            "icon" +
+            (bookmarks.some((b) => sameNeuron(b, current)) ? " accent" : "")
           }
           onClick={toggleBookmark}
         >
-          <Bookmark size={17} />
+          <Bookmark size={14} />
         </button>
       </div>
       <div className="neuron-title">
@@ -106,36 +108,18 @@ export function Inspector(props: {
             }
           />
         </label>
+        <small>
+          {top
+            ? `peak ${top.value.toFixed(2)} at ${JSON.stringify(tokenText(top.token))}`
+            : "no trace yet"}
+        </small>
       </div>
-      <div className="eyebrow">
-        ACTIVATION OVER YOUR TEXT <span>UNMODIFIED</span>
-      </div>
-      <div className="token-trace">
-        {analysis && trace?.length === analysis.tokens.length ? (
-          analysis.tokens.map((t, i) => (
-            <button
-              key={i}
-              title={`Token ${i}: ${trace[i].toFixed(4)}`}
-              style={{ background: color(trace[i], traceScale) }}
-              onClick={() => props.setToken(token === i ? PEAK : i)}
-              className={token === i ? "token-selected" : ""}
-            >
-              {tokenText(t)}
-            </button>
-          ))
-        ) : (
-          <p>
-            {analysis
-              ? "Loading activations…"
-              : "Analyze a prompt to see when this neuron responds."}
-          </p>
-        )}
-      </div>
-      <div className="modes">
+      <div className="modes" role="group" aria-label="Operation">
         {MODES.map((m) => (
           <button
             key={m}
-            className={m === mode ? "selected" : ""}
+            className={m === mode ? "on" : ""}
+            aria-pressed={m === mode}
             onClick={() => {
               setMode(m);
               setValue(defaultValues[m]);
@@ -145,9 +129,24 @@ export function Inspector(props: {
           </button>
         ))}
       </div>
-      <div className="value-row">
-        <label>{valueLabels[mode]}</label>
+      <div
+        className="value-row"
+        title="Applies to every prompt token and every new token. Values are raw activation units."
+      >
+        <label htmlFor="intervention-value">{valueLabels[mode]}</label>
         <input
+          aria-label="Activation slider"
+          className="slider"
+          type="range"
+          min={Math.min(-20, value)}
+          max={Math.max(20, value)}
+          step=".1"
+          disabled={mode === "ablate"}
+          value={value}
+          onChange={(e) => setValue(+e.target.value)}
+        />
+        <input
+          id="intervention-value"
           aria-label="Intervention value"
           type="number"
           step="0.1"
@@ -160,36 +159,24 @@ export function Inspector(props: {
           }
         />
       </div>
-      <input
-        aria-label="Activation slider"
-        className="slider"
-        type="range"
-        min={Math.min(-20, value)}
-        max={Math.max(20, value)}
-        step=".1"
-        disabled={mode === "ablate"}
-        value={value}
-        onChange={(e) => setValue(+e.target.value)}
-      />
-      <p className="hint">
-        Applies to every prompt and generated token. Values are in raw
-        activation units.
-      </p>
-      <button className="add-button" onClick={addEdit}>
-        Apply to experiment <ArrowRight size={16} />
+      <button className="apply" onClick={addEdit}>
+        Apply to experiment <ArrowRight size={14} />
       </button>
-      <div className="section-head edits-head">
-        <h3>
-          Interventions <span>{edits.length}</span>
-        </h3>
-        <button onClick={() => setEdits([])} title="Reset all interventions">
-          <RotateCcw size={14} /> Reset
-        </button>
-      </div>
-      <div className="edits">
-        {edits.length ? (
-          edits.map((e) => (
-            <div key={neuronKey(e)}>
+      {edits.length > 0 && (
+        <div className="edits">
+          <div className="edits-head">
+            <span>
+              Interventions <b>{edits.length}</b>
+            </span>
+            <button
+              onClick={() => setEdits([])}
+              title="Reset all interventions"
+            >
+              <RotateCcw size={11} /> Reset
+            </button>
+          </div>
+          {edits.map((e) => (
+            <div key={neuronKey(e)} className="edit">
               <input
                 aria-label={`Enable ${label(e)}`}
                 type="checkbox"
@@ -215,17 +202,15 @@ export function Inspector(props: {
                 aria-label={`Remove ${label(e)}`}
                 onClick={() => setEdits((old) => old.filter((x) => x !== e))}
               >
-                <X size={13} />
+                <X size={12} />
               </button>
             </div>
-          ))
-        ) : (
-          <p className="hint">Add a neuron above to change the modified run.</p>
-        )}
-      </div>
+          ))}
+        </div>
+      )}
       {bookmarks.length > 0 && (
         <div className="bookmarks">
-          <span>BOOKMARKS</span>
+          <span>Saved</span>
           {bookmarks.map((b) => (
             <button
               key={neuronKey(b)}

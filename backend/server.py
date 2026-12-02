@@ -7,11 +7,11 @@ from pathlib import Path as FilePath
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Path, Query
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-from .runtime import CONTEXT, LAYERS, MODEL, NEURONS, OPERATIONS, PEAK, REVISION, ModelUnavailable, Runtime
+from .runtime import BRANCHES, CONTEXT, LAYERS, MODEL, NEURONS, OPERATIONS, PEAK, REVISION, ModelUnavailable, Runtime
 
 MAX_PROMPT_CHARS = 100_000
 MAX_EDITS = 16
@@ -42,12 +42,7 @@ class Edit(BaseModel):
 
 class Prompt(BaseModel):
     prompt: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
-
-
-class Experiment(Prompt):
     edits: list[Edit] = Field(default_factory=list, max_length=MAX_EDITS)
-    max_new: int = Field(default=DEFAULT_NEW_TOKENS, ge=1, le=MAX_NEW_TOKENS)
-    run_id: str = Field(pattern=r'^[a-zA-Z0-9-]{1,64}$')
 
     @model_validator(mode='after')
     def one_edit_per_neuron(self):
@@ -55,6 +50,11 @@ class Experiment(Prompt):
         if len(keys) != len(set(keys)):
             raise ValueError('Use one operation per neuron')
         return self
+
+
+class Experiment(Prompt):
+    max_new: int = Field(default=DEFAULT_NEW_TOKENS, ge=1, le=MAX_NEW_TOKENS)
+    run_id: str = Field(pattern=r'^[a-zA-Z0-9-]{1,64}$')
 
 
 def respond(action, *args):
@@ -77,7 +77,7 @@ def status():
 
 @app.post('/api/analyze')
 def analyze(body: Prompt):
-    return respond(runtime.analyze, body.prompt)
+    return respond(runtime.analyze, body.prompt, [e.model_dump() for e in body.edits])
 
 
 @app.get('/api/analysis/{analysis_id}/layers/{layer}')
@@ -89,6 +89,14 @@ def layer_summary(analysis_id: str, layer: int = Path(ge=0, lt=LAYERS),
 @app.get('/api/analysis/{analysis_id}/layers/{layer}/neurons/{neuron}')
 def neuron_trace(analysis_id: str, layer: int = Path(ge=0, lt=LAYERS), neuron: int = Path(ge=0, lt=NEURONS)):
     return respond(runtime.neuron_trace, analysis_id, layer, neuron)
+
+
+@app.get('/api/analysis/{analysis_id}/tokens/{token}')
+def token_activations(analysis_id: str, token: int = Path(ge=0, lt=CONTEXT),
+                      branch: Literal[BRANCHES] = 'baseline'):
+    """Return the activations of all layers at one token: float32, little-endian, (layer, neuron)."""
+    values = respond(runtime.token_activations, analysis_id, token, branch)
+    return Response(values.numpy().astype('<f4').tobytes(), media_type='application/octet-stream')
 
 
 @app.post('/api/stop/{run_id}')

@@ -1,4 +1,3 @@
-import { Activity } from "lucide-react";
 import type { Analysis } from "./api";
 
 export const initialPrompt =
@@ -19,22 +18,20 @@ export function PromptPanel(props: {
 }) {
   const { prompt, setPrompt, analysis } = props;
   return (
-    <section className="panel prompt-panel">
-      <div className="section-head">
-        <h2>
-          <span>01</span> Give it a thought
-        </h2>
-        <span className="muted">Plain text completion</span>
-      </div>
+    <section className="glass prompt-panel" aria-label="Prompt">
       <textarea
         aria-label="Prompt"
         value={prompt}
+        rows={2}
         onChange={(e) => setPrompt(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !props.disabled)
+            props.onAnalyze();
+        }}
         spellCheck={false}
       />
       <div className="prompt-bottom">
         <div className="examples">
-          <span>TRY</span>
           {examples.map(([name, text]) => (
             <button key={name} onClick={() => setPrompt(text)}>
               {name}
@@ -46,16 +43,14 @@ export function PromptPanel(props: {
           onClick={props.onAnalyze}
           disabled={props.disabled}
         >
-          <Activity size={15} />
-          {props.analyzing ? "Analyzing…" : "Analyze text"}
+          {props.analyzing ? "Sending…" : "Send through"}
         </button>
       </div>
       {analysis && (
         <div className="analysis-note">
           {analysis.tokens.length} tokens · {analysis.seconds.toFixed(2)}s
-          {analysis.prompt !== prompt
-            ? " · Prompt changed — analyze again"
-            : ""}
+          {analysis.edited ? " · with edits" : ""}
+          {analysis.prompt !== prompt ? " · prompt changed, send again" : ""}
         </div>
       )}
     </section>

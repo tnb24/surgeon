@@ -1,9 +1,9 @@
 // Display helpers that the panels share.
 import type { Edit } from "./api";
 
-// Diverging scale: green for positive values, purple for negative values.
+// Diverging scale: ice blue for positive values, violet for negative values.
 export const color = (v: number, max: number) =>
-  `rgba(${v >= 0 ? "92,213,175" : "185,151,239"},${0.12 + 0.88 * Math.min(1, Math.abs(v) / max)})`;
+  `rgba(${v >= 0 ? "143,214,255" : "181,157,255"},${0.12 + 0.88 * Math.min(1, Math.abs(v) / max)})`;
 
 // Largest absolute value. The minimum prevents a division by zero.
 export const peak = (values: number[] | null | undefined) =>
