@@ -1,173 +1,59 @@
 # Surgeon
 
-Surgeon is a local playground for the neurons of GPT-2 small.
-You paste text, find the neurons that respond to the text, and change one activation.
-Surgeon then shows the original completion and the modified completion side by side.
+Surgeon is a local web app for testing how individual GPT-2 small MLP neurons affect a completion. It captures each neuron's post-GELU activation just before `mlp.c_proj`, applies edits at every prompt and decode position, and compares greedy completions from the same prompt.
 
-![Surgeon after one intervention on layer 6, neuron 2130](docs/preview-live.png)
-
-## What Surgeon does
-
-- **Analyze.** One forward pass captures all 36,864 MLP activations (12 layers × 3,072 neurons) for each token. With edits, a second pass captures the edited activations.
-- **Explore.** A 3D view shows each layer as a flat square. Each neuron has a fixed place on a 64 × 48 grid of its square. A wave goes through the layers for each prompt token. A ranked list shows the strongest neurons of one layer and the token that causes each peak.
-- **See the edit.** After a comparison, lines join each edited neuron to the neurons that the edit changes most in the later layers. The lines show the changes at the token that the view plays.
-- **Intervene.** Add to, multiply, or set the activation of a maximum of 16 neurons. To remove the activation of a neuron, set it to 0.
-- **Compare.** The baseline and the modified model decode 48 tokens from the same prompt. The output streams token by token.
-- **Measure.** A table shows the change in next-token probability at the end of the shared prompt.
-
-## Example result
-
-Prompt: `The city was quiet after the rain. In the distance,`
-
-Each row adds a constant to layer 6, neuron 2130.
-
-| Added value | P(` a`) | P(` the`) | Start of the completion |
-|---:|---:|---:|---|
-| 0 | 17.91% | 13.81% | ` a man stood in the middle of the street` |
-| 7 | 15.56% | 15.14% | ` a small group of people were gathering around the fire.` |
-| 8 | 15.30% | 15.31% | ` the wind was blowing.` |
-| 20 | 14.86% | 17.39% | ` the wind was blowing.` |
-
-A change of one unit moves ` the` above ` a`, and greedy decoding then writes a different story.
-[exploration/FINDINGS.md](exploration/FINDINGS.md) records five such findings from 36 comparisons.
-Each finding has a JSON file with the prompt, the edits, and the result.
-
-These results are observations on the tested prompts.
-A high activation helps you find a neuron. A high activation does not prove what the neuron means.
-
-## How Surgeon works
-
-```text
-Browser (React, TypeScript, Vite)
-        │  JSON requests, NDJSON stream
-        ▼
-FastAPI server (backend/server.py)
-        │  one job at a time
-        ▼
-Runtime (backend/runtime.py): PyTorch + Hugging Face Transformers, GPT-2 small
-```
-
-A neuron is one post-GELU MLP activation, immediately before `transformer.h[layer].mlp.c_proj`.
-The runtime registers one forward pre-hook on each `c_proj` module.
-The hook captures the activation tensor for analysis and applies the enabled edits.
-
-| Control | Operation on the activation `h` |
-|---|---|
-| Add | `h = h + value` |
-| Multiply | `h = h * value` |
-| Set | `h = value` |
-| Ablate (API only) | `h = 0` |
-
-Design decisions:
-
-- **Raw units.** Values are raw activations. Surgeon uses no normalized dose.
-- **All positions.** An edit applies at each prompt position and at each decode position.
-- **Fair comparison.** Each branch starts from the same prompt with a new KV cache. Decoding is greedy, thus a run is repeatable.
-- **No state leak.** A lock gives the model to one job. The runtime clears edits and captures after success, failure, and cancellation.
-- **Small responses.** The browser fetches one token at a time: 36,864 float32 values (144 KiB) for each branch. The full activation tensor stays on the server.
-- **Pinned model.** The runtime loads one fixed revision of `openai-community/gpt2`.
+![Surgeon showing a +20 edit to layer 6, neuron 2130, alongside the original and edited completions and their next-token probabilities](docs/preview-live.png)
 
 ## Install
 
-Requirements: Python 3.12, Node.js 20 or later, and a browser with WebGL 2.
+CI uses Python 3.12 and Node.js 22 with npm. The 3D view requires WebGL 2. Run these commands from the repository root. The Python launcher uses the project's `.venv` on Windows, macOS, and Linux.
 
-```bash
+```sh
 python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements-lock.txt   # Windows
-.venv/bin/python -m pip install -r requirements-lock.txt       # macOS, Linux
+node scripts/py.mjs -m pip install -r requirements-lock.txt
 npm ci
-npm run model     # downloads GPT-2 small (about 500 MB) into .cache/
+npm run model
 npm run build
 ```
 
-## Run
+`npm run model` downloads the pinned `openai-community/gpt2` snapshot on the first run. A complete cache works offline. The default cache is `.cache/huggingface` unless you set `HF_HOME`. Inference uses CUDA when PyTorch detects it and CPU otherwise.
 
-```bash
+## Usage
+
+```sh
 npm start
 ```
 
-Open http://127.0.0.1:8791.
-Surgeon uses the CPU by default.
-Surgeon uses an NVIDIA GPU when the installed PyTorch has CUDA support.
+Open [Surgeon on localhost](http://127.0.0.1:8791).
 
-For development, run `npm run dev` and open http://127.0.0.1:5173.
-This command starts the API and Vite together. Vite sends `/api` requests to port 8791.
+1. Leave the default prompt, `The city was quiet after the rain. In the distance,`, and click **Send through**. The list ranks neurons in the selected layer by their largest absolute activation across the prompt.
+2. In layer **L6**, select **N2130** or enter `2130` in the neuron field. Choose **add**, enter `20`, and click **Apply to experiment**.
+3. Click **Run comparison**. Each branch generates up to 48 tokens. The probability table compares the first new token, when both branches still have the same context.
 
-## Use
+In the recorded run, the edit raised the probability of `" the"` from 13.81% to 17.39%. The original completion began `" a man stood"` and the edited completion began `" the wind was blowing."`. [Recorded inputs and output](exploration/city-dose-20.json)
 
-1. Type a prompt and click **Send through**. The prompt plays through the 12 layers, one token at a time.
-2. Click a neuron in the 3D view or in the ranked list. Drag to turn the view. Scroll to zoom.
-3. Select add, multiply, or set, and type a value. Click **Apply to experiment**.
-4. Click **Run comparison**. The view plays the prompt again and shows the lines of the edit. **Stop** cancels the run and keeps the partial output.
-5. Point to a neuron to see its activation at the token that the view shows.
-6. Read the probability table. The table compares the first new token only, because later tokens have different contexts.
+## HTTP API
 
-Keyboard: in the 3D view, the arrow keys move the selection in the layer. The `[` and `]` keys change the layer.
+The server handles one model job at a time and keeps only the latest successful analysis. Prompt tokens plus requested output tokens must fit within GPT-2's 1,024-token context.
 
-## API
+| Request | Result |
+| --- | --- |
+| `GET /api/status` | Model state, device, revision, and busy flag. Wait for `state` to equal `ready`. |
+| `POST /api/analyze` | Send `prompt` and optional `edits`. Returns an analysis `id`, token labels, elapsed seconds, and `edited`. |
+| `GET /api/analysis/{id}/layers/{layer}` | Each neuron's signed baseline peak and its token position. Add `?token=0` for values at the first token. |
+| `GET /api/analysis/{id}/layers/{layer}/neurons/{neuron}` | One neuron's baseline activation at each prompt token. |
+| `GET /api/analysis/{id}/tokens/{token}` | A 12 × 3,072 matrix of little-endian float32 values in layer order. Defaults to `baseline`. Use `?branch=modified` after analyzing with enabled edits. |
+| `POST /api/generate` | Send `prompt`, `run_id`, optional `edits`, and optional `max_new` (1–256, default 48). Streams newline-delimited JSON. Each `text` event contains the full continuation so far for its branch. |
+| `POST /api/stop/{run_id}` | Cancel an active comparison. |
 
-| Method and path | Function |
-|---|---|
-| `GET /api/status` | Model state, device, and pinned revision |
-| `POST /api/analyze` | Capture the activations of a prompt, with and without the enabled edits |
-| `GET /api/analysis/{id}/layers/{layer}?token=` | One value and one token position for each neuron |
-| `GET /api/analysis/{id}/tokens/{token}?branch=` | All 12 × 3,072 activations at one token, as little-endian float32 (`baseline` or `modified`) |
-| `GET /api/analysis/{id}/layers/{layer}/neurons/{neuron}` | The activation of one neuron at each token |
-| `POST /api/generate` | Stream a baseline and a modified completion as NDJSON |
-| `POST /api/stop/{run_id}` | Cancel a run |
+An edit has the form `{"layer":6,"neuron":2130,"mode":"add","value":20}`. Layer indices run from 0 to 11 and neuron indices from 0 to 3071. A request accepts up to 16 distinct layer/neuron pairs. Modes are `add`, `multiply`, `set`, and `ablate` (zero the activation). All require a finite `value` from −10,000 to 10,000. Set `enabled` to `false` to skip an edit.
 
-## Tests
+## Development
 
-```bash
-npm test                 # runtime and API tests with the real model
-npm run build            # TypeScript check and production build
-npm run test:browser     # end-to-end check; start the app first
-```
-
-The runtime tests use the real pinned checkpoint. They prove these properties:
-
-- Identity edits (add 0, multiply 1) give the same logits as the unmodified model.
-- Each edit mode matches an independent reference that edits the output of `c_proj`.
-- Cached decoding matches a full recomputation, with and without an edit.
-- A cancelled run or a failed run does not change the next run.
-
-The browser check requires Chromium (`npx playwright install chromium`). It exercises analysis, comparison, the edited run, edit removal, cancellation, keyboard navigation, and the mobile layout. [Recorded browser results](docs/browser-evidence.json)
-
-### Measured performance
-
-On November 13, 2026, the Windows CPU run used float32 and eight PyTorch threads. Loading the pinned model from cache took 0.42 s. Analysis took 0.11 s for 12 tokens (0.36 s on the first request) and 0.78 s for 480 tokens. With a 12-token prompt, the first generated token arrived in 0.10 s. Cached decoding ran at 15–19 tokens per second per branch.
-
-## Project layout
-
-```text
-backend/runtime.py    Model load, hooks, analysis, generation
-backend/server.py     FastAPI routes and request validation
-web/App.tsx           Experiment state, header, and layout
-web/space.ts          Three.js scene: layer squares, wave, links, picks
-web/Stage.tsx         3D view playback and links
-web/PromptPanel.tsx   Prompt editor and analysis control
-web/TopNeurons.tsx    Ranked list of the strongest neurons in one layer
-web/Inspector.tsx     Intervention controls and the list of edits
-web/Results.tsx       Side-by-side completions and probability table
-web/api.ts            API types and HTTP helpers
-web/hooks.ts          Data fetch hook
-tests/                Runtime tests and API tests (pytest)
-scripts/              Development server, model download, browser check
-exploration/          Scripts, data, and screenshots for the findings
-docs/                 Browser check results and screenshots
-```
-
-## Limits
-
-- GPT-2 small only. The verified platform is Windows with CPU PyTorch and Chromium.
-- The model runs one job at a time. The two branches run in sequence.
-- The server keeps the analysis of the most recent prompt only.
-
-## Credits
-
-The interaction design follows [neuron-explorer](https://github.com/lyramakesmusic/neuron-explorer).
-Surgeon is a separate, smaller implementation for GPT-2.
-
-## License
-
-[MIT](LICENSE)
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start Vite and the API together. Open the local URL Vite prints. It proxies `/api` to port 8791. |
+| `npm test` | Run the pytest runtime and HTTP tests against the pinned model. |
+| `npm run build` | Type-check the frontend and build `dist/` for `npm start`. |
+| `npm run format` | Apply Prettier to the frontend, scripts, exploration JavaScript, and HTML entry point. |
+| `npm run test:browser` | Run the live Playwright check against a running app (default `http://127.0.0.1:8791`, override with `APP_URL`). Install Chromium first with `npx playwright install chromium`. The check rewrites screenshots and browser results in `docs/`. |
