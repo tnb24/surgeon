@@ -7,8 +7,6 @@ export const MAX_EDITS = 16;
 // Each branch of a comparison writes this number of new tokens.
 export const NEW_TOKENS = 48;
 export const MAX_VALUE = 10000;
-// The token index that selects the peak activation of each neuron.
-export const PEAK = -1;
 export const MODES = ["add", "multiply", "set"] as const;
 export const BRANCHES = ["baseline", "modified"] as const;
 

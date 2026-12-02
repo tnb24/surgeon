@@ -1,14 +1,7 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
   NEW_TOKENS,
-  PEAK,
   api,
   enabledEdits,
   message,
@@ -19,7 +12,6 @@ import {
   type Status,
   type StreamEvent,
 } from "./api";
-import { useApi } from "./hooks";
 import { Inspector } from "./Inspector";
 import { PromptPanel, initialPrompt } from "./PromptPanel";
 import { Results } from "./Results";
@@ -86,7 +78,6 @@ export default function App() {
   const [prompt, setPrompt] = useState(initialPrompt);
   const [layer, setLayer] = useState(6);
   const [neuron, setNeuron] = useState(123);
-  const [token, setToken] = useState(PEAK);
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [edits, setEdits] = useState<Edit[]>([]);
   const [result, setResult] = useState<Result | null>(null);
@@ -95,11 +86,6 @@ export default function App() {
   const runId = useRef("");
   const stopped = useRef(false);
   const { left, right, insets } = useInsets();
-  const trace =
-    useApi<{ trace: number[] }>(
-      analysis && `/analysis/${analysis.id}/layers/${layer}/neurons/${neuron}`,
-      setError,
-    )?.trace ?? null;
 
   useEffect(() => {
     let live = true;
@@ -132,7 +118,6 @@ export default function App() {
       prompt: text,
       edits: used,
     });
-    setToken(PEAK);
     setAnalysis({ ...a, prompt: text, edits: used });
   }
   async function analyze() {
@@ -198,24 +183,13 @@ export default function App() {
           <h1>surgeon</h1>
         </a>
       </header>
-      <main
-        className="cockpit"
-        style={
-          {
-            "--inset-left": `${insets.left}px`,
-            "--inset-right": `${insets.right}px`,
-          } as CSSProperties
-        }
-      >
+      <main className="cockpit">
         <Stage
           analysis={analysis}
           layer={layer}
           neuron={neuron}
           select={select}
-          token={token}
-          setToken={setToken}
           edits={edits}
-          trace={trace}
           onError={setError}
           insets={insets}
         />
@@ -233,7 +207,6 @@ export default function App() {
             layer={layer}
             neuron={neuron}
             select={select}
-            token={token}
             onError={setError}
           />
           <Inspector

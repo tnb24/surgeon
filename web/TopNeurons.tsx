@@ -1,23 +1,21 @@
 import { useMemo } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { LAYERS, NEURONS, PEAK, type Analysis, type Summary } from "./api";
-import { tokenText } from "./format";
+import { LAYERS, NEURONS, type Analysis, type Summary } from "./api";
 import { useApi } from "./hooks";
 
 const LIST_LENGTH = 40;
 
-// The strongest neurons of one layer, at one token or at the peak of each neuron.
+// The strongest neurons of one layer. Each value is the peak of the neuron over the prompt.
 export function TopNeurons(props: {
   analysis: Analysis | null;
   layer: number;
   neuron: number;
   select: (layer: number, neuron: number) => void;
-  token: number;
   onError: (text: string) => void;
 }) {
-  const { analysis, layer, neuron, select, token } = props;
+  const { analysis, layer, neuron, select } = props;
   const summary = useApi<Summary>(
-    analysis && `/analysis/${analysis.id}/layers/${layer}?token=${token}`,
+    analysis && `/analysis/${analysis.id}/layers/${layer}`,
     props.onError,
   );
   const ranked = useMemo(() => {
@@ -28,10 +26,6 @@ export function TopNeurons(props: {
     );
     return ids.slice(0, LIST_LENGTH);
   }, [summary]);
-  const where =
-    !analysis || token === PEAK
-      ? "peak over the prompt"
-      : `at ${JSON.stringify(tokenText(analysis.tokens[token] ?? ""))}`;
   return (
     <section className="glass top-neurons" aria-label="Strongest neurons">
       <div className="card-head">
@@ -56,7 +50,7 @@ export function TopNeurons(props: {
           </button>
         </div>
       </div>
-      <div className="list-note">{where}</div>
+      <div className="list-note">peak over the prompt</div>
       <div className="neuron-list">
         {ranked.length ? (
           ranked.map((n) => (

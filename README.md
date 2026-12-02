@@ -99,7 +99,7 @@ This command starts the API and Vite together. Vite sends `/api` requests to por
 2. Click a neuron in the 3D view or in the ranked list. Drag to turn the view. Scroll to zoom.
 3. Select add, multiply, or set, and type a value. Click **Apply to experiment**.
 4. Click **Run comparison**. The view plays the prompt again and shows the lines of the edit. **Stop** cancels the run and keeps the partial output.
-5. Click a token to hold the view on that token. Point to a neuron to see its activation.
+5. Point to a neuron to see its activation at the token that the view shows.
 6. Read the probability table. The table compares the first new token only, because later tokens have different contexts.
 
 Keyboard: in the 3D view, the arrow keys move the selection in the layer. The `[` and `]` keys change the layer.
@@ -144,7 +144,7 @@ backend/runtime.py    Model load, hooks, analysis, generation
 backend/server.py     FastAPI routes and request validation
 web/App.tsx           Experiment state, header, and layout
 web/space.ts          Three.js scene: layer squares, wave, links, picks
-web/Stage.tsx         3D view playback, links, token strip
+web/Stage.tsx         3D view playback and links
 web/PromptPanel.tsx   Prompt editor and analysis control
 web/TopNeurons.tsx    Ranked list of the strongest neurons in one layer
 web/Inspector.tsx     Intervention controls and the list of edits
