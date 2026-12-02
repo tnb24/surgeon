@@ -93,12 +93,8 @@ textarea {
   padding: 5px 8px;
   color: var(--ink);
 }
-input[type="number"] {
-  font: 12px var(--mono);
-  width: 70px;
-}
 input[type="checkbox"] {
-  accent-color: var(--amber);
+  accent-color: var(--ice);
   margin: 0;
 }
 h1,
@@ -181,9 +177,6 @@ button.icon {
   border: 0;
   padding: 5px;
 }
-.accent {
-  color: var(--amber) !important;
-}
 .primary {
   background: var(--ice-bright);
   border-color: transparent;
@@ -211,20 +204,9 @@ button.icon {
 .prompt-bottom {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 10px;
   margin-top: 10px;
-}
-.examples {
-  display: flex;
-  gap: 4px;
-}
-.examples button {
-  border: 0;
-  background: rgba(255, 255, 255, 0.045);
-  border-radius: 99px;
-  padding: 4px 10px;
-  font-size: 11px;
 }
 .analysis-note {
   margin-top: 9px;
@@ -312,20 +294,16 @@ button.icon {
   background: none;
   border: 0;
   padding: 0;
+  caret-color: var(--ice);
 }
-.neuron-title small {
-  margin-left: auto;
-  font: 10.5px var(--mono);
-  letter-spacing: 0;
-  color: var(--dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 150px;
+/* The neuron field shows only the cursor when it has the focus. */
+.neuron-title input:focus,
+.neuron-title input:focus-visible {
+  outline: none;
 }
 .modes {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
 }
 .modes button {
@@ -334,39 +312,36 @@ button.icon {
   padding: 6px 0;
 }
 .modes button.on {
-  background: rgba(255, 173, 92, 0.13);
-  border-color: rgba(255, 173, 92, 0.45);
-  color: var(--amber-soft);
+  background: rgba(143, 214, 255, 0.1);
+  border-color: rgba(143, 214, 255, 0.45);
+  color: var(--ice-bright);
 }
 .value-row {
   display: grid;
   grid-template-columns: 40px 1fr 68px;
   align-items: center;
   gap: 10px;
-  margin: 12px 0;
+  margin-top: 12px;
 }
 .value-row label {
   font-size: 11.5px;
   color: var(--dim);
+}
+#intervention-value {
+  font: 12px var(--mono);
+  width: 100%;
 }
 .slider {
   width: 100%;
   padding: 0;
   border: 0;
   background: none;
-  accent-color: var(--amber);
+  accent-color: var(--ice);
 }
 .apply {
   width: 100%;
   padding: 9px;
-  color: var(--amber-soft);
-  background: rgba(255, 173, 92, 0.1);
-  border-color: rgba(255, 173, 92, 0.38);
-}
-.apply:hover:not(:disabled) {
-  background: rgba(255, 173, 92, 0.18);
-  color: #fff1e2;
-  box-shadow: 0 0 24px -8px rgba(255, 173, 92, 0.8);
+  margin-top: 12px;
 }
 .edits {
   margin-top: 12px;
@@ -386,16 +361,9 @@ button.icon {
   margin-bottom: 4px;
 }
 .edits-head b {
-  color: var(--amber);
+  color: var(--ice);
   font-weight: 500;
   margin-left: 4px;
-}
-.edits-head button {
-  border: 0;
-  font-size: 10px;
-  padding: 3px 4px;
-  text-transform: none;
-  letter-spacing: 0;
 }
 .edit {
   display: flex;
@@ -406,32 +374,11 @@ button.icon {
   border: 0;
   font: 11px var(--mono);
   padding: 4px;
-  color: var(--amber-soft);
+  color: var(--ink);
 }
 .edit button:last-child {
   margin-left: auto;
   color: var(--dim);
-}
-.bookmarks {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--hair);
-}
-.bookmarks > span {
-  font: 10px var(--mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--dim);
-  margin-right: 4px;
-}
-.bookmarks button {
-  font: 10.5px var(--mono);
-  padding: 3px 7px;
-  border-radius: 99px;
 }
 
 /* Network view */
@@ -566,23 +513,6 @@ button.icon {
 }
 .tokens .muted {
   font-size: 11px;
-}
-.views {
-  display: flex;
-  flex: none;
-  padding: 2px;
-  border: 1px solid var(--hair);
-  border-radius: 99px;
-}
-.views button {
-  border: 0;
-  border-radius: 99px;
-  padding: 5px 10px;
-  font-size: 11px;
-}
-.views button.on {
-  background: rgba(255, 255, 255, 0.09);
-  color: var(--ink);
 }
 
 /* Output */
@@ -792,8 +722,9 @@ button.icon {
     font-size: 19px;
     margin-bottom: 8px;
   }
-  .value-row {
-    margin: 8px 0;
+  .value-row,
+  .apply {
+    margin-top: 8px;
   }
   .top-neurons {
     min-height: 120px;
@@ -851,8 +782,5 @@ button.icon {
 @media (max-width: 640px) {
   header {
     padding: 0 14px;
-  }
-  .neuron-title small {
-    max-width: 110px;
   }
 }

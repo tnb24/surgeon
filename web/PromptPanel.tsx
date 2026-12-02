@@ -2,11 +2,6 @@ import type { Analysis } from "./api";
 
 export const initialPrompt =
   "The city was quiet after the rain. In the distance,";
-const examples = [
-  ["Story", initialPrompt],
-  ["Code", "def fibonacci(n):\n    "],
-  ["Science", "The most interesting thing about the ocean is"],
-];
 
 export function PromptPanel(props: {
   prompt: string;
@@ -31,13 +26,6 @@ export function PromptPanel(props: {
         spellCheck={false}
       />
       <div className="prompt-bottom">
-        <div className="examples">
-          {examples.map(([name, text]) => (
-            <button key={name} onClick={() => setPrompt(text)}>
-              {name}
-            </button>
-          ))}
-        </div>
         <button
           className="primary"
           onClick={props.onAnalyze}

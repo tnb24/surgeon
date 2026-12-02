@@ -1,30 +1,21 @@
-// The 3D view of the network: one flat square for each layer, one point for each neuron.
-// The class owns the WebGL scene. React gives it frames and reads picks.
+// The 3D view of the network: one flat square for each layer. Each neuron has
+// a fixed place on the square of its layer. The class owns the WebGL scene.
+// React gives it the links of each token and reads picks.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GRID_COLUMNS, LAYERS, NEURONS } from "./api";
 
 export const GRID_ROWS = NEURONS / GRID_COLUMNS;
-export const COUNT = LAYERS * NEURONS;
 const SIZE = 2; // Side of one layer square, in scene units.
 const GAP = 0.6; // Distance between two layer squares.
 const MAX_LINKS = 640;
 const MAX_MARKS = 16;
 const PULSE_MS = 650; // Time for the glow of a layer to fade after the wave.
-const IDLE_SWEEP_MS = 5200;
 const DRAG_PIXELS = 5; // A pointer that moves more than this distance drags.
 // Camera zoom = FIT × free width / height. With this value, the network fills the free width.
 const FIT = 1.06;
 const ZOOM = { min: 0.5, max: 1.3 };
 
-// One display frame. `level` is in [-1, 1]: the size gives the brightness,
-// and the sign selects the color. `warm` is in [0, 1]: the share of the
-// intervention color. Index = layer × NEURONS + neuron.
-export type Frame = {
-  level: Float32Array;
-  warm: Float32Array;
-  links: Link[];
-};
 // A line from a neuron to a neuron that its edit changes. Weight is in [0, 1].
 export type Link = { from: number; to: number; weight: number };
 export type Pick = { layer: number; neuron: number };
@@ -48,42 +39,6 @@ function neuronPosition(index: number, out: THREE.Vector3) {
   );
 }
 
-const neuronVertex = /* glsl */ `
-  uniform float uPulse[${LAYERS}];
-  uniform float uScale;
-  attribute float aLevel;
-  attribute float aWarm;
-  attribute float aLayer;
-  varying vec3 vColor;
-  varying float vStrength;
-  const vec3 ICE = vec3(0.56, 0.84, 1.0);
-  const vec3 VIOLET = vec3(0.74, 0.56, 1.0);
-  const vec3 AMBER = vec3(1.0, 0.62, 0.28);
-  const vec3 DUST = vec3(0.5, 0.66, 0.95);
-  void main() {
-    vec4 view = modelViewMatrix * vec4(position, 1.0);
-    gl_Position = projectionMatrix * view;
-    int layer = int(aLayer + 0.5);
-    float pulse = uPulse[layer];
-    float level = abs(aLevel);
-    float lit = level * (1.0 + 0.9 * pulse);
-    vStrength = 0.085 + 0.1 * pulse + 1.1 * lit;
-    vec3 hue = mix(aLevel < 0.0 ? VIOLET : ICE, AMBER, aWarm);
-    vColor = mix(DUST, hue, clamp(level * 4.0 + aWarm, 0.0, 1.0));
-    gl_PointSize = clamp((0.021 + 0.1 * lit) * uScale / -view.z, 1.0, 48.0);
-  }
-`;
-const neuronFragment = /* glsl */ `
-  varying vec3 vColor;
-  varying float vStrength;
-  void main() {
-    float d = length(gl_PointCoord - 0.5) * 2.0;
-    if (d > 1.0) discard;
-    float core = smoothstep(0.5, 0.0, d);
-    float halo = pow(1.0 - d, 2.4) * 0.5;
-    gl_FragColor = vec4(vColor * (core + halo) * vStrength, 1.0);
-  }
-`;
 // A ring around one point. Used for the selection, the hover, and the edits.
 const ringVertex = /* glsl */ `
   uniform float uScale;
@@ -127,10 +82,6 @@ export class NeuronSpace {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(34, 1, 0.1, 200);
   private controls: OrbitControls;
-  private neurons: THREE.Points;
-  private level: THREE.BufferAttribute;
-  private warm: THREE.BufferAttribute;
-  private uniforms: Record<string, THREE.IUniform>;
   private fills: THREE.Mesh[] = [];
   private outlines: THREE.LineLoop[] = [];
   private links: THREE.LineSegments;
@@ -143,14 +94,12 @@ export class NeuronSpace {
   private frameId = 0;
   private still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // The frame that the wave is writing, and the layers it has reached.
-  private frame: Frame | null = null;
+  // The links that the wave is writing, and the layers it has reached.
+  private pending: Link[] | null = null;
   private sweepStart = 0;
   private sweepMs = 0;
   private reached: boolean[] = Array(LAYERS).fill(true);
   private pulseAt: number[] = Array(LAYERS).fill(-1e9);
-  private hasData = false;
-  private idleStart = performance.now();
 
   private focusLayer = 0;
   private selected = -1;
@@ -185,40 +134,6 @@ export class NeuronSpace {
     this.controls.zoomSpeed = 0.6;
 
     this.buildPlanes();
-
-    const positions = new Float32Array(COUNT * 3);
-    const layers = new Float32Array(COUNT);
-    const v = new THREE.Vector3();
-    for (let i = 0; i < COUNT; i++) {
-      neuronPosition(i, v).toArray(positions, i * 3);
-      layers[i] = Math.floor(i / NEURONS);
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute("aLayer", new THREE.BufferAttribute(layers, 1));
-    this.level = new THREE.BufferAttribute(new Float32Array(COUNT), 1);
-    this.warm = new THREE.BufferAttribute(new Float32Array(COUNT), 1);
-    this.level.setUsage(THREE.DynamicDrawUsage);
-    this.warm.setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute("aLevel", this.level);
-    geometry.setAttribute("aWarm", this.warm);
-    this.uniforms = {
-      uPulse: { value: Array(LAYERS).fill(0) },
-      uScale: { value: 1 },
-    };
-    this.neurons = new THREE.Points(
-      geometry,
-      new THREE.ShaderMaterial({
-        vertexShader: neuronVertex,
-        fragmentShader: neuronFragment,
-        uniforms: this.uniforms,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
-    );
-    this.neurons.frustumCulled = false;
-    this.scene.add(this.neurons);
 
     const linkGeometry = new THREE.BufferGeometry();
     linkGeometry.setAttribute(
@@ -285,7 +200,7 @@ export class NeuronSpace {
         new THREE.MeshBasicMaterial({
           color: 0x5aa6ff,
           transparent: true,
-          opacity: 0.03,
+          opacity: 0.05,
           side: THREE.DoubleSide,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
@@ -310,20 +225,16 @@ export class NeuronSpace {
     }
   }
 
-  // Show a frame. With a sweep time, a wave writes the layers from first to last.
-  show(frame: Frame | null, sweepMs: number) {
-    this.frame = frame;
-    this.hasData = !!frame;
+  // Show the links of one token. With a sweep time, a wave goes through the
+  // layers from first to last, and each link shows when the wave reaches its target layer.
+  show(links: Link[] | null, sweepMs: number) {
+    this.pending = links;
     this.sweepStart = performance.now();
     this.sweepMs = this.still ? 0 : sweepMs;
     this.reached.fill(false);
-    if (!frame) {
-      this.level.array.fill(0);
-      this.warm.array.fill(0);
-      this.level.needsUpdate = this.warm.needsUpdate = true;
+    if (!links) {
       this.reached.fill(true);
       this.setLinks([], 0);
-      this.idleStart = performance.now();
     }
   }
 
@@ -442,7 +353,6 @@ export class NeuronSpace {
     const scale =
       (height * this.renderer.getPixelRatio() * this.camera.zoom) /
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
-    this.uniforms.uScale.value = scale;
     for (const points of [this.selection, this.hover, this.marks])
       (points.material as THREE.ShaderMaterial).uniforms.uScale.value = scale;
   }
@@ -451,31 +361,21 @@ export class NeuronSpace {
     this.frameId = requestAnimationFrame(this.tick);
     this.controls.update();
     this.advanceSweep(now);
-    if (!this.hasData && !this.still) {
-      // Without data, a faint wave shows the direction of the flow.
-      const front =
-        (((now - this.idleStart) % IDLE_SWEEP_MS) / IDLE_SWEEP_MS) *
-        LAYERS *
-        1.6;
-      for (let layer = 0; layer < LAYERS; layer++)
-        if (Math.abs(front - layer) < 0.5) this.pulseAt[layer] = now;
-    }
-    const pulse = this.uniforms.uPulse.value as number[];
     for (let layer = 0; layer < LAYERS; layer++) {
-      pulse[layer] = Math.exp(-(now - this.pulseAt[layer]) / PULSE_MS);
+      const pulse = Math.exp(-(now - this.pulseAt[layer]) / PULSE_MS);
       const focus = layer === this.focusLayer ? 1 : 0;
       (this.fills[layer].material as THREE.MeshBasicMaterial).opacity =
-        0.05 + 0.02 * focus + 0.06 * pulse[layer];
+        0.05 + 0.02 * focus + 0.06 * pulse;
       (this.outlines[layer].material as THREE.LineBasicMaterial).opacity =
-        0.42 + 0.2 * focus + 0.35 * pulse[layer];
+        0.42 + 0.2 * focus + 0.35 * pulse;
     }
     this.renderer.render(this.scene, this.camera);
     this.placeOverlays();
   };
 
   private advanceSweep(now: number) {
-    const frame = this.frame;
-    if (!frame || this.reached.every(Boolean)) return;
+    const links = this.pending;
+    if (!links || this.reached.every(Boolean)) return;
     const front = this.sweepMs
       ? ((now - this.sweepStart) / this.sweepMs) * LAYERS
       : LAYERS;
@@ -483,25 +383,13 @@ export class NeuronSpace {
     let reachedLayers = 0;
     for (let layer = 0; layer < LAYERS; layer++) {
       if (!this.reached[layer] && front >= layer) {
-        const start = layer * NEURONS;
-        (this.level.array as Float32Array).set(
-          frame.level.subarray(start, start + NEURONS),
-          start,
-        );
-        (this.warm.array as Float32Array).set(
-          frame.warm.subarray(start, start + NEURONS),
-          start,
-        );
         this.reached[layer] = true;
         this.pulseAt[layer] = this.sweepMs ? now : -1e9;
         changed = true;
       }
       if (this.reached[layer]) reachedLayers = layer + 1;
     }
-    if (changed) {
-      this.level.needsUpdate = this.warm.needsUpdate = true;
-      this.setLinks(frame.links, reachedLayers);
-    }
+    if (changed) this.setLinks(links, reachedLayers);
   }
 
   // Move the DOM labels and tags to the screen positions of their anchors.

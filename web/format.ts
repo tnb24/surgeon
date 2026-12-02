@@ -10,7 +10,7 @@ export const peak = (values: number[] | null | undefined) =>
   values?.reduce((m, v) => Math.max(m, Math.abs(v)), 0.001) ?? 0.001;
 
 export const label = (e: Edit) =>
-  `L${e.layer} / N${e.neuron} · ${e.mode}${e.mode === "ablate" ? "" : ` ${e.value}`}`;
+  `L${e.layer} / N${e.neuron} · ${e.mode} ${e.value}`;
 
 // An empty token is an incomplete part of a character that spans tokens.
 export const tokenText = (t: string) =>

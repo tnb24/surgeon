@@ -15,32 +15,16 @@ import {
   type Edit,
 } from "./api";
 import { color, peak, tokenText } from "./format";
-import { COUNT, NeuronSpace, type Frame, type Link, type Pick } from "./space";
+import { NeuronSpace, type Link, type Pick } from "./space";
 
-// Each layer has its own brightness scale. The activation at this rank in the
-// layer gives full brightness, thus a quiet layer also shows its strongest neurons.
-const FULL_RANK = 12;
-// The smallest scale. A layer with no strong activation stays dim.
-const MIN_FULL = 0.25;
-// GELU never goes below this value. Only an edit can push an activation lower.
-const GELU_FLOOR = -0.17;
-// Change units that give full brightness, and full intervention color.
+// A change of this size, in activation units, gives a link its full brightness.
 const CHANGE_FULL = 0.5;
-const WARM_FULL = 0.3;
-// In the change view, the brightness of an unchanged neuron, as a share of its original brightness.
-const UNCHANGED_DIM = 0.6;
 const LINKS_PER_LAYER = 3;
 const SWEEP_SHARE = 0.72; // Share of a token step that the wave uses.
 const PLAY_MS = 6500; // Target time for the full prompt.
 const STEP_MS = { min: 320, max: 950 };
 const PREFETCH = 3; // Tokens to load ahead of the wave.
 
-type View = "original" | "edited" | "change";
-const views: { id: View; label: string }[] = [
-  { id: "original", label: "Original" },
-  { id: "edited", label: "Edited" },
-  { id: "change", label: "Change" },
-];
 const keys: Record<string, [number, number]> = {
   ArrowRight: [0, 1],
   ArrowLeft: [0, -1],
@@ -52,52 +36,13 @@ const keys: Record<string, [number, number]> = {
   PageDown: [-1, 0],
 };
 
-const brightness = (v: number, full: number) =>
-  v >= 0
-    ? Math.min(1, v / full) ** 0.6
-    : -(Math.min(1, Math.max(0, GELU_FLOOR - v) / full) ** 0.6);
-
-// Return the brightness scale of each layer, from the unedited activations.
-function layerScales(base: Float32Array) {
-  const scales = new Float32Array(LAYERS);
-  for (let layer = 0; layer < LAYERS; layer++) {
-    const sorted = base.slice(layer * NEURONS, (layer + 1) * NEURONS).sort();
-    scales[layer] = Math.max(MIN_FULL, sorted[NEURONS - FULL_RANK]);
-  }
-  return scales;
-}
-
-// Turn the activations of one token into display values and links.
-function buildFrame(
+// Return the links of one token: from each edit to the neurons that it changes most.
+function buildLinks(
   base: Float32Array,
-  modified: Float32Array | null,
-  view: View,
+  modified: Float32Array,
   edits: Edit[],
-): Frame {
-  const level = new Float32Array(COUNT);
-  const warm = new Float32Array(COUNT);
+): Link[] {
   const links: Link[] = [];
-  const scales = layerScales(base);
-  const full = (i: number) => scales[Math.floor(i / NEURONS)];
-  if (!modified || view === "original") {
-    for (let i = 0; i < COUNT; i++) level[i] = brightness(base[i], full(i));
-    return { level, warm, links };
-  }
-  for (let i = 0; i < COUNT; i++) {
-    const change = modified[i] - base[i];
-    if (view === "change") {
-      const shift =
-        Math.sign(change) * Math.min(1, Math.abs(change) / CHANGE_FULL) ** 0.7;
-      // A neuron with a small change shows its original activation, dimmed.
-      const rest = UNCHANGED_DIM * brightness(base[i], full(i));
-      const changed = Math.abs(shift) >= Math.abs(rest);
-      level[i] = changed ? shift : rest;
-      warm[i] = changed && change > 0 ? 1 : 0;
-    } else {
-      level[i] = brightness(modified[i], full(i));
-      warm[i] = Math.min(1, Math.abs(change) / WARM_FULL);
-    }
-  }
   // Join each layer's largest changes to the nearest edit before that layer.
   for (let layer = 1; layer < LAYERS; layer++) {
     let source: Edit | undefined;
@@ -122,7 +67,7 @@ function buildFrame(
           weight: Math.min(1, size / CHANGE_FULL),
         });
   }
-  return { level, warm, links };
+  return links;
 }
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -150,7 +95,6 @@ export function Stage(props: {
     base: Float32Array;
     modified: Float32Array | null;
   } | null>(null);
-  const [view, setView] = useState<View>("original");
   const [playing, setPlaying] = useState(false);
   const [shown, setShown] = useState(-1);
   const [hover, setHover] = useState<Pick | null>(null);
@@ -191,7 +135,6 @@ export function Stage(props: {
       setPlaying(false);
       return;
     }
-    setView(analysis.edited ? "edited" : "original");
     setPlaying(true);
   }, [analysis]);
 
@@ -220,7 +163,7 @@ export function Stage(props: {
         load(analysis, next, branch).catch(() => {});
     current.current = { base, modified };
     space.current?.show(
-      buildFrame(base, modified, view, enabledEdits(analysis.edits)),
+      modified ? buildLinks(base, modified, enabledEdits(analysis.edits)) : [],
       sweepMs,
     );
     shownRef.current = t;
@@ -246,9 +189,9 @@ export function Stage(props: {
     return () => {
       live = false;
     };
-    // showToken reads the latest view and analysis through the closure.
+    // showToken reads the latest analysis through the closure.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [analysis, playing, view, stepMs, steps]);
+  }, [analysis, playing, stepMs, steps]);
 
   // Without playback, show the chosen token, or the last token shown.
   useEffect(() => {
@@ -269,15 +212,17 @@ export function Stage(props: {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [analysis, playing, view, token]);
+  }, [analysis, playing, token]);
 
   const traceScale = useMemo(() => peak(trace), [trace]);
+  // The activation of the hovered neuron. With edits, also the edited activation.
   const hoverValue = (() => {
     const c = current.current;
     if (!hover || !c) return null;
     const i = hover.layer * NEURONS + hover.neuron;
-    const value = view !== "original" && c.modified ? c.modified[i] : c.base[i];
-    return view === "change" && c.modified ? c.modified[i] - c.base[i] : value;
+    const base = c.base[i].toFixed(3);
+    const edited = c.modified?.[i].toFixed(3);
+    return edited && edited !== base ? `${base} → ${edited}` : base;
   })();
 
   function onKeyDown(e: React.KeyboardEvent) {
@@ -329,7 +274,7 @@ export function Stage(props: {
           {hover && (
             <>
               L{hover.layer} · N{hover.neuron}
-              {hoverValue !== null && <b>{hoverValue.toFixed(3)}</b>}
+              {hoverValue !== null && <b>{hoverValue}</b>}
             </>
           )}
         </div>
@@ -379,20 +324,6 @@ export function Stage(props: {
             <span className="muted">Tokens appear here.</span>
           )}
         </div>
-        {analysis?.edited && (
-          <div className="views" role="group" aria-label="Activation view">
-            {views.map((v) => (
-              <button
-                key={v.id}
-                className={v.id === view ? "on" : ""}
-                aria-pressed={v.id === view}
-                onClick={() => setView(v.id)}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-        )}
       </div>
     </section>
   );

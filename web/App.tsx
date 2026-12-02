@@ -237,11 +237,9 @@ export default function App() {
             onError={setError}
           />
           <Inspector
-            analysis={analysis}
             layer={layer}
             neuron={neuron}
             select={select}
-            trace={trace}
             edits={edits}
             setEdits={setEdits}
             onError={setError}

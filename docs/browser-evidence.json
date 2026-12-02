@@ -4,14 +4,13 @@
     "The city was quiet after the rain. In the distance, the wind was blowing.\n\n\"What's going on?\"\n\n\"What's going on? What's going on? What's going on? What's going on? What's going on? What's going on? What's"
   ],
   "errors": [],
-  "analysis": "12 tokens · 0.22s",
+  "analysis": "12 tokens · 0.10s",
   "checks": [
     "live analysis",
-    "network view of the edited run",
+    "edited run for the links",
     "edited generation",
     "next-token probabilities",
-    "bookmark",
-    "reset reproduces baseline",
+    "removed edit reproduces baseline",
     "stop",
     "baseline after stop",
     "keyboard navigation",

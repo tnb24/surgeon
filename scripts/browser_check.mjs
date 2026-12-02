@@ -30,17 +30,14 @@ if (process.argv.includes("--live")) {
   await page
     .getByRole("heading", { name: "Next token at the shared prompt" })
     .waitFor({ timeout: 180000 });
-  // The comparison also captures the edited run for the network view.
-  await page.getByRole("button", { name: "Change", exact: true }).click();
+  // The comparison also captures the edited run for the links in the network view.
   await expect(page.locator(".analysis-note")).toContainText("with edits");
   const text = await page.locator(".completion").allTextContents();
   if (text[0] === text[1])
     throw Error("Expected chosen strong edit to change the completion");
   await page.screenshot({ path: "docs/preview-live.png", fullPage: true });
-  await page
-    .getByRole("button", { name: "Bookmark neuron", exact: true })
-    .click();
-  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  const removeEdit = page.getByRole("button", { name: /^Remove / });
+  await removeEdit.click();
   await page.getByText("Settings changed — run again").waitFor();
   await page.getByRole("button", { name: "Run comparison" }).click();
   await page
@@ -48,7 +45,7 @@ if (process.argv.includes("--live")) {
     .waitFor({ timeout: 120000 });
   const reset = await page.locator(".completion").allTextContents();
   if (reset[0] !== text[0] || reset[1] !== reset[0])
-    throw Error("Reset did not reproduce the baseline");
+    throw Error("Removing the edit did not reproduce the baseline");
   // The intervention card keeps the value, so one click applies the edit again.
   await page.getByRole("button", { name: "Apply to experiment" }).click();
   await page.getByRole("button", { name: "Run comparison" }).click();
@@ -57,7 +54,7 @@ if (process.argv.includes("--live")) {
   );
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await page.getByText("Stopped · partial output").waitFor({ timeout: 30000 });
-  await page.getByRole("button", { name: "Reset", exact: true }).click();
+  await removeEdit.click();
   await page.getByRole("button", { name: "Run comparison" }).click();
   await page
     .getByRole("heading", { name: "Next token at the shared prompt" })
@@ -83,11 +80,10 @@ if (process.argv.includes("--live")) {
         analysis: analysisSummary,
         checks: [
           "live analysis",
-          "network view of the edited run",
+          "edited run for the links",
           "edited generation",
           "next-token probabilities",
-          "bookmark",
-          "reset reproduces baseline",
+          "removed edit reproduces baseline",
           "stop",
           "baseline after stop",
           "keyboard navigation",

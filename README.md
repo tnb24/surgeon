@@ -9,12 +9,11 @@ Surgeon then shows the original completion and the modified completion side by s
 ## What Surgeon does
 
 - **Analyze.** One forward pass captures all 36,864 MLP activations (12 layers × 3,072 neurons) for each token. With edits, a second pass captures the edited activations.
-- **Explore.** A 3D view shows each layer as a flat square of 64 × 48 points. A wave goes through the layers for each prompt token, and the points glow with their activations. Each layer has its own brightness scale, thus every layer shows its strongest neurons. A ranked list shows the strongest neurons of one layer and the token that causes each peak.
-- **See the edit.** In the edited view, amber points show the activations that an edit changes. Lines join each edited neuron to the largest changes in the later layers. In the change view, a neuron with no change shows its original activation, dimmed.
-- **Intervene.** Add to, multiply, set, or ablate the activation of a maximum of 16 neurons.
+- **Explore.** A 3D view shows each layer as a flat square. Each neuron has a fixed place on a 64 × 48 grid of its square. A wave goes through the layers for each prompt token. A ranked list shows the strongest neurons of one layer and the token that causes each peak.
+- **See the edit.** After a comparison, lines join each edited neuron to the neurons that the edit changes most in the later layers. The lines show the changes at the token that the view plays.
+- **Intervene.** Add to, multiply, or set the activation of a maximum of 16 neurons. To remove the activation of a neuron, set it to 0.
 - **Compare.** The baseline and the modified model decode 48 tokens from the same prompt. The output streams token by token.
 - **Measure.** A table shows the change in next-token probability at the end of the shared prompt.
-- **Bookmark.** The bookmark button saves a neuron. Bookmarks stay in the browser.
 
 ## Example result
 
@@ -57,7 +56,7 @@ The hook captures the activation tensor for analysis and applies the enabled edi
 | Add | `h = h + value` |
 | Multiply | `h = h * value` |
 | Set | `h = value` |
-| Ablate | `h = 0` |
+| Ablate (API only) | `h = 0` |
 
 Design decisions:
 
@@ -98,9 +97,9 @@ This command starts the API and Vite together. Vite sends `/api` requests to por
 
 1. Type a prompt and click **Send through**. The prompt plays through the 12 layers, one token at a time.
 2. Click a neuron in the 3D view or in the ranked list. Drag to turn the view. Scroll to zoom.
-3. Select add, multiply, set, or ablate. Click **Apply to experiment**.
-4. Click **Run comparison**. The view plays the edited run. **Stop** cancels the run and keeps the partial output.
-5. Select **Original**, **Edited**, or **Change** below the view. Click a token to hold the view on that token.
+3. Select add, multiply, or set, and type a value. Click **Apply to experiment**.
+4. Click **Run comparison**. The view plays the prompt again and shows the lines of the edit. **Stop** cancels the run and keeps the partial output.
+5. Click a token to hold the view on that token. Point to a neuron to see its activation.
 6. Read the probability table. The table compares the first new token only, because later tokens have different contexts.
 
 Keyboard: in the 3D view, the arrow keys move the selection in the layer. The `[` and `]` keys change the layer.
@@ -132,7 +131,7 @@ The runtime tests use the real pinned checkpoint. They prove these properties:
 - Cached decoding matches a full recomputation, with and without an edit.
 - A cancelled run or a failed run does not change the next run.
 
-The browser check requires Chromium (`npx playwright install chromium`). It exercises analysis, comparison, the edited network view, reset, cancellation, keyboard navigation, and the mobile layout. [Recorded browser results](docs/browser-evidence.json)
+The browser check requires Chromium (`npx playwright install chromium`). It exercises analysis, comparison, the edited run, edit removal, cancellation, keyboard navigation, and the mobile layout. [Recorded browser results](docs/browser-evidence.json)
 
 ### Measured performance
 
@@ -144,14 +143,14 @@ On November 13, 2026, the Windows CPU run used float32 and eight PyTorch threads
 backend/runtime.py    Model load, hooks, analysis, generation
 backend/server.py     FastAPI routes and request validation
 web/App.tsx           Experiment state, header, and layout
-web/space.ts          Three.js scene: layer squares, neuron points, wave, picks
-web/Stage.tsx         3D view playback, token strip, view selector
+web/space.ts          Three.js scene: layer squares, wave, links, picks
+web/Stage.tsx         3D view playback, links, token strip
 web/PromptPanel.tsx   Prompt editor and analysis control
 web/TopNeurons.tsx    Ranked list of the strongest neurons in one layer
-web/Inspector.tsx     Intervention controls and bookmarks
+web/Inspector.tsx     Intervention controls and the list of edits
 web/Results.tsx       Side-by-side completions and probability table
 web/api.ts            API types and HTTP helpers
-web/hooks.ts          Data fetch hook and localStorage hook
+web/hooks.ts          Data fetch hook
 tests/                Runtime tests and API tests (pytest)
 scripts/              Development server, model download, browser check
 exploration/          Scripts, data, and screenshots for the findings
