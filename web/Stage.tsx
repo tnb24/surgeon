@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   BRANCHES,
   GRID_COLUMNS,
@@ -71,7 +71,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 type Frame = { base: Float32Array; modified: Float32Array | null };
 
-export function Stage(props: {
+function Stage(props: {
   analysis: Analysis | null;
   layer: number;
   neuron: number;
@@ -90,20 +90,18 @@ export function Stage(props: {
   // The activations of the token that the view shows. The hover tag reads them.
   const [frame, setFrame] = useState<Frame | null>(null);
   const [hover, setHover] = useState<Pick | null>(null);
-  const pickRef = useRef(select);
-  pickRef.current = select;
 
   useEffect(() => {
     const s = new NeuronSpace(host.current!, {
       onHover: setHover,
-      onPick: (p) => pickRef.current(p.layer, p.neuron),
+      onPick: (p) => select(p.layer, p.neuron),
     });
     s.setLabels(labels.current);
     s.setTag("selected", selectedTag.current);
     s.setTag("hover", hoverTag.current);
     space.current = s;
     return () => s.dispose();
-  }, []);
+  }, [select]);
 
   useEffect(() => space.current?.select(layer, neuron), [layer, neuron]);
   useEffect(
@@ -231,3 +229,5 @@ export function Stage(props: {
     </section>
   );
 }
+
+export default memo(Stage);

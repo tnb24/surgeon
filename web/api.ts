@@ -44,8 +44,8 @@ export type Result = {
 };
 export type StreamEvent =
   | { type: "start"; prompt_tokens: number }
-  | { type: "text"; branch: "baseline" | "modified"; text: string }
-  | { type: "timing"; branch: "baseline" | "modified"; seconds: number }
+  | { type: "text"; branch: Branch; text: string }
+  | { type: "timing"; branch: Branch; seconds: number }
   | { type: "probabilities"; items: Probability[] }
   | { type: "error"; message: string }
   | { type: "done"; cancelled: boolean };
@@ -56,6 +56,9 @@ export const clampInt = (v: number, low: number, high: number) =>
   clamp(Math.round(v) || 0, low, high);
 export const message = (e: unknown) =>
   e instanceof Error ? e.message : String(e);
+// The label of one edit, for the edit list and the output panel.
+export const label = (e: Edit) =>
+  `L${e.layer} / N${e.neuron} · ${e.mode} ${e.value}`;
 export const neuronKey = (n: NeuronId) => `${n.layer}-${n.neuron}`;
 export const sameNeuron = (a: NeuronId, b: NeuronId) =>
   a.layer === b.layer && a.neuron === b.neuron;

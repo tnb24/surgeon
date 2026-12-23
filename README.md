@@ -43,7 +43,7 @@ The server handles one model job at a time and keeps only the latest successful 
 | `GET /api/analysis/{id}/layers/{layer}` | Each neuron's signed baseline peak and its token position. Add `?token=0` for values at the first token. |
 | `GET /api/analysis/{id}/layers/{layer}/neurons/{neuron}` | One neuron's baseline activation at each prompt token. |
 | `GET /api/analysis/{id}/tokens/{token}` | A 12 × 3,072 matrix of little-endian float32 values in layer order. Defaults to `baseline`. Use `?branch=modified` after analyzing with enabled edits. |
-| `POST /api/generate` | Send `prompt`, `run_id`, optional `edits`, and optional `max_new` (1–256, default 48). Streams newline-delimited JSON. Each `text` event contains the full continuation so far for its branch. |
+| `POST /api/generate` | Send `prompt`, `run_id`, optional `edits`, and optional `max_new` (1–256, default 48). Streams newline-delimited JSON. Both branches decode together. Each `text` event contains the full continuation so far for its branch. |
 | `POST /api/stop/{run_id}` | Cancel an active comparison. |
 
 An edit has the form `{"layer":6,"neuron":2130,"mode":"add","value":20}`. Layer indices run from 0 to 11 and neuron indices from 0 to 3071. A request accepts up to 16 distinct layer/neuron pairs. Modes are `add`, `multiply`, `set`, and `ablate` (zero the activation). All require a finite `value` from −10,000 to 10,000. Set `enabled` to `false` to skip an edit.
@@ -53,7 +53,7 @@ An edit has the form `{"layer":6,"neuron":2130,"mode":"add","value":20}`. Layer 
 | Command | Purpose |
 | --- | --- |
 | `npm run dev` | Start Vite and the API together. Open the local URL Vite prints. It proxies `/api` to port 8791. |
-| `npm test` | Run the pytest runtime and HTTP tests against the pinned model. |
+| `npm test` | Run the pytest runtime and HTTP tests against the pinned model. The tests compare `backend/gpt2.py` with the Transformers implementation. |
 | `npm run build` | Type-check the frontend and build `dist/` for `npm start`. |
 | `npm run format` | Apply Prettier to the frontend, scripts, exploration JavaScript, and HTML entry point. |
 | `npm run test:browser` | Run the live Playwright check against a running app (default `http://127.0.0.1:8791`, override with `APP_URL`). Install Chromium first with `npx playwright install chromium`. The check rewrites screenshots and browser results in `docs/`. |

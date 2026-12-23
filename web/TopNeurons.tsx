@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { LAYERS, NEURONS, type Analysis, type Summary } from "./api";
 import { useApi } from "./hooks";
@@ -6,7 +6,7 @@ import { useApi } from "./hooks";
 const LIST_LENGTH = 40;
 
 // The strongest neurons of one layer. Each value is the peak of the neuron over the prompt.
-export function TopNeurons(props: {
+export const TopNeurons = memo(function TopNeurons(props: {
   analysis: Analysis | null;
   layer: number;
   neuron: number;
@@ -76,4 +76,4 @@ export function TopNeurons(props: {
       </div>
     </section>
   );
-}
+});

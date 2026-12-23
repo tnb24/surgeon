@@ -11,7 +11,8 @@ from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-from .runtime import BRANCHES, CONTEXT, LAYERS, MODEL, NEURONS, OPERATIONS, PEAK, REVISION, ModelUnavailable, Runtime
+from .gpt2 import CONTEXT, LAYERS, NEURONS, OPERATIONS
+from .runtime import BRANCHES, MODEL, PEAK, REVISION, ModelUnavailable, Runtime
 
 MAX_PROMPT_CHARS = 100_000
 MAX_EDITS = 16

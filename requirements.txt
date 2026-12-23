@@ -1,6 +1,10 @@
 torch
-transformers>=4.56,<5
+tokenizers
+safetensors
+huggingface_hub
 fastapi
 uvicorn
+# Tests only
+transformers>=4.56,<5
 pytest
 httpx

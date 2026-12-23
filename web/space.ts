@@ -1,6 +1,7 @@
 // The 3D view of the network: one flat square for each layer. Each neuron has
 // a fixed place on the square of its layer. The class owns the WebGL scene.
-// React gives it the links of each token and reads picks.
+// React gives it the links of each token and reads picks. The class draws a
+// frame only when the view changes, so an idle page leaves the processor to the model.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GRID_COLUMNS, LAYERS, NEURONS } from "./api";
@@ -11,6 +12,7 @@ const GAP = 0.6; // Distance between two layer squares.
 const MAX_LINKS = 640;
 const MAX_MARKS = 16;
 const PULSE_MS = 650; // Time for the glow of a layer to fade after the wave.
+const GLOW_MS = 6 * PULSE_MS; // After this time, the glow is not visible.
 const DRAG_PIXELS = 5; // A pointer that moves more than this distance drags.
 // Camera zoom = FIT × free width / height. With this value, the network fills the free width.
 const FIT = 1.06;
@@ -91,7 +93,9 @@ export class NeuronSpace {
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private observer: ResizeObserver;
-  private frameId = 0;
+  private frameId = 0; // The scheduled frame, or 0.
+  private width = 0;
+  private height = 0;
   private still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // The links that the wave is writing, and the layers it has reached.
@@ -132,6 +136,7 @@ export class NeuronSpace {
     this.controls.maxDistance = 18;
     this.controls.rotateSpeed = 0.6;
     this.controls.zoomSpeed = 0.6;
+    this.controls.addEventListener("change", this.invalidate);
 
     this.buildPlanes();
 
@@ -165,10 +170,10 @@ export class NeuronSpace {
     canvas.addEventListener("pointermove", this.onPointerMove);
     canvas.addEventListener("pointerup", this.onPointerUp);
     canvas.addEventListener("pointerleave", this.onPointerLeave);
+    canvas.addEventListener("webglcontextrestored", this.invalidate);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(container);
     this.resize();
-    this.frameId = requestAnimationFrame(this.tick);
   }
 
   private marker(count: number, material: THREE.ShaderMaterial) {
@@ -236,6 +241,7 @@ export class NeuronSpace {
       this.reached.fill(true);
       this.setLinks([], 0);
     }
+    this.invalidate();
   }
 
   select(layer: number, neuron: number) {
@@ -273,6 +279,7 @@ export class NeuronSpace {
     canvas.removeEventListener("pointermove", this.onPointerMove);
     canvas.removeEventListener("pointerup", this.onPointerUp);
     canvas.removeEventListener("pointerleave", this.onPointerLeave);
+    canvas.removeEventListener("webglcontextrestored", this.invalidate);
     this.controls.dispose();
     this.scene.traverse((object) => {
       const item = object as THREE.Mesh;
@@ -294,6 +301,7 @@ export class NeuronSpace {
     );
     attribute.needsUpdate = true;
     points.geometry.setDrawRange(0, ids.length);
+    this.invalidate();
   }
 
   // Write the links whose target layer the wave reached.
@@ -331,6 +339,8 @@ export class NeuronSpace {
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
     if (!width || !height) return;
+    this.width = width;
+    this.height = height;
     this.renderer.setSize(width, height, false);
     // Center the network in the free space, and scale it to the free width.
     const { left, right } = this.insets;
@@ -355,10 +365,17 @@ export class NeuronSpace {
       (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     for (const points of [this.selection, this.hover, this.marks])
       (points.material as THREE.ShaderMaterial).uniforms.uScale.value = scale;
+    this.invalidate();
   }
 
+  // Schedule one frame.
+  private invalidate = () => {
+    if (!this.frameId) this.frameId = requestAnimationFrame(this.tick);
+  };
+
   private tick = (now: number) => {
-    this.frameId = requestAnimationFrame(this.tick);
+    this.frameId = 0;
+    // The controls send a change event while the damping moves the camera.
     this.controls.update();
     this.advanceSweep(now);
     for (let layer = 0; layer < LAYERS; layer++) {
@@ -371,6 +388,8 @@ export class NeuronSpace {
     }
     this.renderer.render(this.scene, this.camera);
     this.placeOverlays();
+    const glows = now - Math.max(...this.pulseAt) < GLOW_MS;
+    if (glows || !this.reached.every(Boolean)) this.invalidate();
   };
 
   private advanceSweep(now: number) {
@@ -395,8 +414,6 @@ export class NeuronSpace {
   // Move the DOM labels and tags to the screen positions of their anchors.
   private placeOverlays() {
     const v = new THREE.Vector3();
-    const width = this.container.clientWidth;
-    const height = this.container.clientHeight;
     const place = (
       element: HTMLElement | null,
       point: THREE.Vector3 | null,
@@ -409,7 +426,7 @@ export class NeuronSpace {
       point.project(this.camera);
       const visible = point.z < 1;
       element.style.opacity = visible ? "" : "0";
-      element.style.transform = `translate(${((point.x + 1) / 2) * width}px, ${((1 - point.y) / 2) * height}px)`;
+      element.style.transform = `translate(${((point.x + 1) / 2) * this.width}px, ${((1 - point.y) / 2) * this.height}px)`;
     };
     this.labels.forEach((element, layer) =>
       place(element, v.set(layerX(layer), SIZE / 2 + 0.07, -SIZE / 2)),

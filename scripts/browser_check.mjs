@@ -10,6 +10,8 @@ const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 await page.goto(process.env.APP_URL || "http://127.0.0.1:8791");
 await page.getByRole("heading", { name: "surgeon", exact: true }).waitFor();
+// The network view loads after the panels.
+await page.locator(".space canvas").waitFor();
 await page.screenshot({ path: "docs/preview-desktop.png", fullPage: true });
 if (process.argv.includes("--live")) {
   await page

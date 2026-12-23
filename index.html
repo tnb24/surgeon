@@ -8,6 +8,14 @@
       content="Inspect and edit GPT-2 MLP neurons, then compare the completions."
     />
     <title>Surgeon</title>
+    <!-- The page does not wait for the fonts. It shows system fonts until they load. -->
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@300..600&amp;family=Geist+Mono:wght@400;500&amp;display=swap"
+      media="print"
+      onload="this.media = 'all'"
+    />
   </head>
   <body>
     <div id="root"></div>

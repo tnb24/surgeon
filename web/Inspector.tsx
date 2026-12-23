@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import { memo, useState, type Dispatch, type SetStateAction } from "react";
 import { ArrowRight, X } from "lucide-react";
 import {
   MAX_EDITS,
@@ -7,11 +7,11 @@ import {
   NEURONS,
   clamp,
   clampInt,
+  label,
   neuronKey,
   sameNeuron,
   type Edit,
 } from "./api";
-import { label } from "./format";
 
 const defaultValues: Record<Edit["mode"], number> = {
   add: 5,
@@ -24,7 +24,7 @@ const valueLabels: Record<Edit["mode"], string> = {
   set: "Value",
 };
 
-export function Inspector(props: {
+export const Inspector = memo(function Inspector(props: {
   layer: number;
   neuron: number;
   select: (layer: number, neuron: number) => void;
@@ -168,4 +168,4 @@ export function Inspector(props: {
       )}
     </section>
   );
-}
+});

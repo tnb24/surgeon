@@ -2,11 +2,11 @@ import { Play, Square } from "lucide-react";
 import {
   NEW_TOKENS,
   enabledEdits,
+  label,
   neuronKey,
   type Edit,
   type Result,
 } from "./api";
-import { label } from "./format";
 
 const branches = [
   {

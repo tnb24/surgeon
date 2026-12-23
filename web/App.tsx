@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { X } from "lucide-react";
 import {
   NEW_TOKENS,
@@ -15,8 +22,10 @@ import {
 import { Inspector } from "./Inspector";
 import { PromptPanel, initialPrompt } from "./PromptPanel";
 import { Results } from "./Results";
-import { Stage } from "./Stage";
 import { TopNeurons } from "./TopNeurons";
+
+// The 3D library is large. The panels show before it loads.
+const Stage = lazy(() => import("./Stage"));
 
 const POLL_MS = 2000;
 // At this width and wider, the panels float over a full-screen network.
@@ -112,13 +121,12 @@ export default function App() {
   }, []);
   // Capture the activations of the prompt, with and without the enabled edits.
   async function capture() {
-    const text = prompt;
-    const used = structuredClone(enabledEdits(edits));
+    const used = enabledEdits(edits);
     const a = await api<Omit<Analysis, "prompt" | "edits">>("/analyze", {
-      prompt: text,
+      prompt,
       edits: used,
     });
-    setAnalysis({ ...a, prompt: text, edits: used });
+    setAnalysis({ ...a, prompt, edits: used });
   }
   async function analyze() {
     setError("");
@@ -134,12 +142,7 @@ export default function App() {
   async function generate() {
     setBusy("Generating");
     setError("");
-    setResult({
-      prompt,
-      edits: structuredClone(edits),
-      baseline: "",
-      modified: "",
-    });
+    setResult({ prompt, edits, baseline: "", modified: "" });
     runId.current = crypto.randomUUID();
     stopped.current = false;
     try {
@@ -184,15 +187,17 @@ export default function App() {
         </a>
       </header>
       <main className="cockpit">
-        <Stage
-          analysis={analysis}
-          layer={layer}
-          neuron={neuron}
-          select={select}
-          edits={edits}
-          onError={setError}
-          insets={insets}
-        />
+        <Suspense fallback={<section className="stage" />}>
+          <Stage
+            analysis={analysis}
+            layer={layer}
+            neuron={neuron}
+            select={select}
+            edits={edits}
+            onError={setError}
+            insets={insets}
+          />
+        </Suspense>
         <div className="left-column" ref={left}>
           <PromptPanel
             prompt={prompt}
