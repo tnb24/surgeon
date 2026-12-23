@@ -55,7 +55,7 @@ An edit has the form `{"layer":6,"neuron":2130,"mode":"add","value":20}`. Layer 
 | `npm run dev` | Start Vite and the API together. Open the local URL Vite prints. It proxies `/api` to port 8791. |
 | `npm test` | Run the pytest runtime and HTTP tests against the pinned model. The tests compare `backend/gpt2.py` with the Transformers implementation. |
 | `npm run build` | Type-check the frontend and build `dist/` for `npm start`. |
-| `npm run format` | Apply Prettier to the frontend, scripts, exploration JavaScript, and HTML entry point. |
+| `npm run format` | Apply Prettier to the frontend, scripts, and HTML entry point. |
 | `npm run test:browser` | Run the live Playwright check against a running app (default `http://127.0.0.1:8791`, override with `APP_URL`). Install Chromium first with `npx playwright install chromium`. The check rewrites screenshots and browser results in `docs/`. |
 
 ## Credits

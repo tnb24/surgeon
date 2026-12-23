@@ -6,7 +6,7 @@ These are observations on the tested prompts, not established semantic labels fo
 
 All seven selected cases reproduced exactly through the browser, covering all five findings, with no JavaScript errors after the prompt-switch fix. Each has a matching `.json` experiment export and `.png` screenshot in this directory.
 
-During exploration, switching from a shorter analyzed prompt to a longer one exposed a stale activation-detail render crash. Clearing detail when installing the new analysis fixed it in the web client. The production build passed, and `check-prompt-switch.mjs` reproduced the formerly failing sequence successfully. Before/after evidence is in `prompt-switch-before-fix.json` and `prompt-switch-check.json`.
+During exploration, switching from a shorter analyzed prompt to a longer one exposed a stale activation-detail render crash. Clearing detail when installing the new analysis fixed it in the web client. The production build passed, and `check-prompt-switch.mjs` (removed later, last present in commit `cde4dab`) reproduced the formerly failing sequence successfully. Before/after evidence is in `prompt-switch-before-fix.json` and `prompt-switch-check.json`.
 
 ## 1. A one-unit dose change flips the story opening
 
